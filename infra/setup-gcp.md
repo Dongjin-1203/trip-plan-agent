@@ -98,6 +98,7 @@ curl -s -o /dev/null -w "%{http_code}\n" "$(gcloud run services describe travel-
 2. 범위는 **월별**, 프로젝트는 `trip-plan-agent`만 고릅니다. 결제 계정에 다른 프로젝트가 있으면 그 비용이 섞이기 때문입니다.
 3. 금액은 **지정된 금액** 30,000원, 알림 기준은 50%와 90%, 트리거는 둘 다 **실제**로 둡니다. 기본으로 들어 있는 100% 줄은 지웁니다.
 4. 수신은 **결제 관리자 및 사용자에게 이메일 알림**만 켭니다. 결제 계정의 관리자와 사용자 역할 **모두**에게 가는 설정이며, 지금은 오너 한 명뿐입니다.
+5. 저장한 뒤 "월 1회 비용 점검" 3번으로 값이 맞는지 확인합니다.
 
 **나중에 결제 관리자나 사용자가 늘면** Cloud Monitoring에 오너의 이메일 알림 채널을 만들고, 예산에서 **Monitoring 이메일 알림 연결**을 켜 그 채널만 고릅니다. 역할 기반 알림(결제 관리자 및 사용자, 프로젝트 소유자)은 모두 끕니다.
 
@@ -235,11 +236,13 @@ gcloud run services update travel-api --project trip-plan-agent --region asia-no
 ```
 - 멈추는 것: 백엔드로 오는 새 요청. 처리 중이던 요청과 트래픽 태그 주소로 오는 요청은 계속됩니다(2026-12-17 조회에서는 태그 없음). Cloud SQL과 이미지 저장 비용도 계속 나갑니다.
 - 사용자에게: 화면은 열리지만 지난 대화를 불러오지 못하고, 질문하면 "요청에 실패했어요"가 나옵니다.
-- 되돌리기: `--scaling=0`이 서비스 전체 최대값(`SVC_MAX`)을 지우므로 **함께 복원**합니다. `20` 자리에는 적어 둔 값을 넣고, `SVC_MIN`도 값이 있었으면 `--min=<적어 둔 값>`을 붙입니다.
+- 되돌리기: 적어 둔 `MODE`가 빈칸이나 `automatic`이면(지금 운영) 아래 명령을 씁니다. `--scaling=0`이 서비스 전체 최소·최대값을 지우므로 **함께 복원**합니다. `--max`에는 적어 둔 `SVC_MAX`를, `SVC_MIN`도 값이 있었으면 `--min`에 넣고, 빈칸이었던 것은 뺍니다.
   ```bash
   gcloud run services update travel-api --project trip-plan-agent --region asia-northeast3 --scaling=auto --max=20
   ```
-  "상태 조회"에서 `MANUAL`이 빈칸이고 `SVC_MIN`·`SVC_MAX`가 적어 둔 값과 같은지 본 뒤, DB까지 연결되는지 확인합니다. `{"status":"ok"}`가 나와야 합니다(백엔드를 호출할 권한이 있는 계정 필요).
+  적어 둔 `MODE`가 `manual`이었으면 `--scaling=auto --max=20` 대신 `--scaling=<적어 둔 MANUAL 값>`만 씁니다.
+
+  "상태 조회"에서 `MODE`·`MANUAL`·`SVC_MIN`·`SVC_MAX`가 **적어 둔 값과 같은지** 본 뒤(`MODE`는 빈칸이었어도 `automatic`으로 나올 수 있고 뜻은 같습니다), DB까지 연결되는지 확인합니다. `{"status":"ok"}`가 나와야 합니다(백엔드를 호출할 권한이 있는 계정 필요).
   ```bash
   URL=$(gcloud run services describe travel-api --project trip-plan-agent --region asia-northeast3 --format="value(status.url)" | tr -d '\r')
   curl -s -H "Authorization: Bearer $(gcloud auth print-identity-token | tr -d '\r')" "$URL/readyz"
@@ -248,7 +251,7 @@ gcloud run services update travel-api --project trip-plan-agent --region asia-no
 **5단계. 웹 끄기.** 4단계 명령에서 `travel-api`를 `travel-web`으로 바꿔 실행합니다.
 - 멈추는 것: 공개 웹으로 오는 새 요청과 그 네트워크 비용. 남는 것은 4단계와 같습니다.
 - 사용자에게: 주소를 열면 서비스를 쓸 수 없다는 영어 오류가 나옵니다.
-- 되돌리기: 4단계의 되돌리기 명령을 `travel-web`으로 실행하고, 상태 조회 값과 웹 주소가 열리는지 봅니다.
+- 되돌리기: `travel-web`의 적어 둔 값으로 4단계처럼 되돌립니다. 상태 조회 값이 적어 둔 값과 같은지, 웹 주소가 열리는지 봅니다.
 
 **6단계. Cloud SQL 중지.** 오래 쓰지 않을 때만, 4단계 다음에 합니다. 갑자기 튄 사용량 비용은 이것으로 줄지 않습니다.
 ```bash
