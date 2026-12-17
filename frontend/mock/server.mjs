@@ -1,7 +1,7 @@
 // docs/API.md 를 따르는 개발용 목(mock) 백엔드. 실제 모델·DB 없이 화면 흐름을 확인한다.
 //   node mock/server.mjs   (PORT 기본 8000)
 // 시나리오 키워드: "날씨" → 날씨 답변 + 초안 제안 / "네, 작성해" → 초안 + 맛집 폼 제안 /
-//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기" → 당일치기 요약+동의(plan), "3박"·"6명" → 지원 범위 안내 / regenerate:true → 마지막 쌍 교체
+//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기 성인 3명 아동 2명" → 당일치기 요약+동의(plan), 동의하면 같은 대화에서 확인한 조건으로 계획 / "3박 계획"·"6명 계획"처럼 범위를 넘으면 안내(단독 숙소 질문 "숙소 3박"은 제외) / regenerate:true → 마지막 쌍 교체
 import http from "node:http";
 import crypto from "node:crypto";
 
@@ -30,54 +30,83 @@ function trace(steps) {
   return { steps, tool_calls: steps.length, tool_limit: 4, model_calls: steps.length + 1, model_limit: 6, end: "조회 후 답했다", grounded: true };
 }
 
-function build(body) {
+const START = "2026-11-14";
+const MAX_NIGHTS = 2;
+const MAX_TRAVELERS = 5;
+const NIGHTS_LIMIT = "여행 기간은 당일치기부터 최대 2박 3일까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요.";
+const PEOPLE_LIMIT = "인원은 성인과 아동을 합쳐 최대 5명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요.";
+
+const addDays = (n) => new Date(Date.parse(START) + n * 86400000).toISOString().slice(0, 10);
+const people = (t) => `성인 ${t.adults}명` + (t.children ? `, 아동 ${t.children}명` : "");
+const period = (t) => (t.nights === 0 ? "당일치기" : `${t.nights}박 ${t.nights + 1}일`);
+
+// 문장에서 박수와 인원만 읽는다. 말하지 않은 항목은 넣지 않는다.
+function parseTrip(q) {
+  const num = (re) => { const m = q.match(re); return m ? Number(m[1]) : undefined; };
+  const out = {};
+  const nights = q.includes("당일치기") ? 0 : num(/(\d+)\s*박/);
+  const children = num(/(?:아동|아이|어린이)\s*(\d+)/);
+  const adults = num(/(?:성인|어른)\s*(\d+)/) ?? (children === undefined ? num(/(\d+)\s*명/) : undefined);
+  if (nights !== undefined) out.nights = nights;
+  if (adults !== undefined) out.adults = adults;
+  if (children !== undefined) out.children = children;
+  return out;
+}
+
+function summaryText(t) {
+  const dates = t.nights === 0 ? `${START} (당일치기)` : `${START} ~ ${addDays(t.nights)} (${period(t)})`;
+  return `**여행 조건을 정리했어요**\n- 목적지: 경주\n- 일정: ${dates}\n- 인원: ${people(t)}${t.nights === 0 ? "" : "\n- 숙소 조회: 필요"}\n\n이 조건으로 **여행 계획을 작성**할까요? 바꿀 내용이 있으면 말씀해 주세요.`;
+}
+
+const ASK = "계획을 세우려면 몇 가지만 알려 주세요.\n1. 목적지\n2. 출발일과 몇 박인지(당일치기~최대 2박 3일)\n3. 성인 인원(아동과 합쳐 최대 5명)\n4. 숙소 조회가 필요한지(1박 이상일 때)\n\n(선택) 아동 동반, 예산, 취향도 알려 주시면 반영할게요. 모두 정하셨으면 '조건 입력 완료'라고 말씀해 주세요.";
+
+// 여행 계획 대화. 요약으로 확인한 조건을 세션(s.trip)에 기억해 동의 뒤 계획에 쓴다. 계획과 무관한 문장이면 null.
+function buildTrip(q, s) {
+  const reply = (content, offer, step) => ({ content, question: q, offer, draft: null, food: null, error: false, trace: trace([{ step: 1, ...step }]) });
+  const agreed = q.includes("이 조건으로 계획");
+  if (agreed && s.trip) return planReply(q, s.trip);
+  if (q.includes("숙소") && !q.includes("계획") && !q.includes("당일치기") && !q.includes("조건 입력 완료")) return null; // 단독 숙소 질문
+  const said = parseTrip(q);
+  const asksPlan = agreed || (q.includes("계획") && (q.includes("짜줘") || q.includes("세워")));
+  const ready = q.includes("당일치기") || q.includes("조건 입력 완료") || (s.trip && Object.keys(said).length > 0);
+  if (!asksPlan && !ready && !/여행|일정/.test(q)) return null;
+  const next = { nights: 2, adults: 2, children: 0, ...s.trip, ...said };
+  const errors = [...(next.nights > MAX_NIGHTS ? [NIGHTS_LIMIT] : []), ...(next.adults + next.children > MAX_TRAVELERS ? [PEOPLE_LIMIT] : [])];
+  if (errors.length) {
+    // 범위를 넘은 값은 저장하지 않는다. 이미 확인한 조건이 있으면 그 요약을, 없으면 질문을 이어 붙인다.
+    return reply([...errors, s.trip ? summaryText(s.trip) : ASK].join("\n\n"), s.trip ? "plan" : false, { tool: "save_trip_info", args: said, status: "error", errors, note: "여행 조건 저장" });
+  }
+  if (ready) {
+    s.trip = next;
+    const args = { destination: "경주", start_date: START, ...next, ...(next.nights > 0 ? { need_stay: true } : {}) };
+    return reply(summaryText(next), "plan", { tool: "save_trip_info", args, status: "success", note: "여행 조건 저장 — 필수 항목 모두 수집" });
+  }
+  if (!asksPlan) return null;
+  return reply(ASK, false, { tool: "save_trip_info", args: said, status: "success", note: "여행 조건 저장 — 빠진 항목: 목적지, 출발일, 몇 박인지, 성인 인원, 숙소 조회가 필요한지" });
+}
+
+function planReply(q, t) {
+  const days = Array.from({ length: t.nights + 1 }, (_, i) => `### ${i + 1}일차 - 역사 산책\n- 오전: **국립경주박물관**\n- 오후: **첨성대**`).join("\n");
+  const cost = t.nights === 0 ? "- 식비와 입장료는 변동될 수 있어요." : "- 숙박은 조회 시점 기준이며 변동될 수 있어요.";
+  return {
+    content: `## 여행 개요\n- 경주 ${period(t)} · ${people(t)}\n\n## 일정\n${days}\n\n## 예상 비용\n${cost}\n\n수정하고 싶은 일차를 알려 주세요.`,
+    question: q, offer: false, draft: null, food: null, error: false,
+    trace: trace([{ step: 1, tool: "confirm_trip_plan", args: {}, status: "success", note: "사용자 동의 확인" }, { step: 2, tool: "search_places", args: { region: "경주", category: "관광지" }, status: "success", note: "첫 검색", count: 3, places: PLACES.slice(0, 3) },
+      { step: 3, tool: "get_places_info", args: { kind: "attraction", dates: Array.from({ length: t.nights + 1 }, (_, i) => addDays(i)), places: [{ name: "국립경주박물관" }, { name: "첨성대" }] }, status: "partial", note: "장소 정보 웹검색", count: 1, source: "웹 검색(OpenAI web_search)",
+        infos: [
+          { name: "국립경주박물관", kind: "attraction", status: "found", weekly_hours: { mon: "closed", tue: "10:00-18:00", wed: "10:00-18:00", thu: "10:00-18:00", fri: "10:00-18:00", sat: "10:00-21:00", sun: "10:00-18:00" }, by_date: { "2026-11-14(토)": "10:00-21:00", "2026-11-15(일)": "10:00-18:00" }, closed_note: "매주 월요일 휴관", menu: [], notes: null, sources: [{ title: "공식 안내", url: "https://example.com/museum" }] },
+          { name: "첨성대", kind: "attraction", status: "not_found", weekly_hours: null, closed_note: null, menu: [], notes: null, sources: [] },
+        ] }]),
+  };
+}
+
+function build(body, s) {
   const q = body.message;
   if (q.includes("조건을 수정할게요")) {
     return { content: "어떤 조건을 바꿀까요? (목적지, 출발일, 박수, 인원, 숙소 여부)", question: q, trace: null, offer: false, draft: null, food: null, error: false };
   }
-  if (q.includes("이 조건으로 계획")) {
-    return {
-      content: "## 여행 개요\n- 경주 2박 3일 · 성인 2명\n\n## 일정\n### 1일차 - 역사 산책\n- 오전: **국립경주박물관**\n- 오후: **첨성대**\n\n## 예상 비용\n- 숙박은 조회 시점 기준이며 변동될 수 있어요.\n\n수정하고 싶은 일차를 알려 주세요.",
-      question: q, offer: false, draft: null, food: null, error: false,
-      trace: trace([{ step: 1, tool: "confirm_trip_plan", args: {}, status: "success", note: "사용자 동의 확인" }, { step: 2, tool: "search_places", args: { region: "경주", category: "관광지" }, status: "success", note: "첫 검색", count: 3, places: PLACES.slice(0, 3) },
-        { step: 3, tool: "get_places_info", args: { kind: "attraction", dates: ["2026-11-14", "2026-11-15"], places: [{ name: "국립경주박물관" }, { name: "첨성대" }] }, status: "partial", note: "장소 정보 웹검색", count: 1, source: "웹 검색(OpenAI web_search)",
-          infos: [
-            { name: "국립경주박물관", kind: "attraction", status: "found", weekly_hours: { mon: "closed", tue: "10:00-18:00", wed: "10:00-18:00", thu: "10:00-18:00", fri: "10:00-18:00", sat: "10:00-21:00", sun: "10:00-18:00" }, by_date: { "2026-11-14(토)": "10:00-21:00", "2026-11-15(일)": "10:00-18:00" }, closed_note: "매주 월요일 휴관", menu: [], notes: null, sources: [{ title: "공식 안내", url: "https://example.com/museum" }] },
-            { name: "첨성대", kind: "attraction", status: "not_found", weekly_hours: null, closed_note: null, menu: [], notes: null, sources: [] },
-          ] }]),
-    };
-  }
-  if (q.includes("조건 입력 완료")) {
-    return {
-      content: "**여행 조건을 정리했어요**\n- 목적지: 경주\n- 일정: 2026-11-14 ~ 2026-11-16 (2박 3일)\n- 인원: 성인 2명\n- 숙소 조회: 필요\n\n이 조건으로 **여행 계획을 작성**할까요? 바꿀 내용이 있으면 말씀해 주세요.",
-      question: q, offer: "plan", draft: null, food: null, error: false,
-      trace: trace([{ step: 1, tool: "save_trip_info", args: { destination: "경주", start_date: "2026-11-14", nights: 2, adults: 2, need_stay: true }, status: "success", note: "여행 조건 저장 — 필수 항목 모두 수집" }]),
-    };
-  }
-  if (q.includes("3박") || q.includes("6명")) {
-    const text = q.includes("3박")
-      ? "여행 기간은 당일치기부터 최대 2박 3일까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요."
-      : "인원은 성인과 아동을 합쳐 최대 5명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요.";
-    const args = q.includes("3박") ? { nights: 3 } : { adults: 6 };
-    return {
-      content: text, question: q, offer: false, draft: null, food: null, error: false,
-      trace: trace([{ step: 1, tool: "save_trip_info", args, status: "error", errors: [text], note: "여행 조건 저장 — 빠진 항목: 목적지, 출발일, 몇 박인지, 성인 인원, 숙소 조회가 필요한지" }]),
-    };
-  }
-  if (q.includes("당일치기")) {
-    return {
-      content: "**여행 조건을 정리했어요**\n- 목적지: 경주\n- 일정: 2026-11-14 (당일치기)\n- 인원: 성인 3명, 아동 2명\n\n이 조건으로 **여행 계획을 작성**할까요? 바꿀 내용이 있으면 말씀해 주세요.",
-      question: q, offer: "plan", draft: null, food: null, error: false,
-      trace: trace([{ step: 1, tool: "save_trip_info", args: { destination: "경주", start_date: "2026-11-14", nights: 0, adults: 3, children: 2 }, status: "success", note: "여행 조건 저장 — 필수 항목 모두 수집" }]),
-    };
-  }
-  if (q.includes("계획") && (q.includes("짜줘") || q.includes("세워"))) {
-    return {
-      content: "계획을 세우려면 몇 가지만 알려 주세요.\n1. 목적지\n2. 출발일과 몇 박인지(당일치기~최대 2박 3일)\n3. 성인 인원(아동과 합쳐 최대 5명)\n4. 숙소 조회가 필요한지(1박 이상일 때)\n\n(선택) 아동 동반, 예산, 취향도 알려 주시면 반영할게요. 모두 정하셨으면 '조건 입력 완료'라고 말씀해 주세요.",
-      question: q, offer: false, draft: null, food: null, error: false,
-      trace: trace([{ step: 1, tool: "save_trip_info", args: {}, status: "success", note: "여행 조건 저장 — 빠진 항목: 목적지, 출발일, 몇 박인지, 성인 인원, 숙소 조회가 필요한지" }]),
-    };
-  }
+  const trip = body.food_request ? null : buildTrip(q, s);
+  if (trip) return trip;
   if (body.food_request) {
     const r = body.food_request;
     const days = [];
@@ -177,7 +206,7 @@ async function chat(req, res, cid, body) {
     return res.end();
   }
 
-  const m = { role: "assistant", ...build(body) };
+  const m = { role: "assistant", ...build(body, s) };
   const label = body.food_request ? "🍽️ 맛집 찾는 중" : msg.includes("날씨") ? "🌤️ 날씨 조회 중: 경주" : "🔎 장소 검색 중: 경주 실내 관광지";
   sse(res, "status", { label, line: label });
   await sleep(500);
