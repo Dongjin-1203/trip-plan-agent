@@ -19,7 +19,7 @@ FULL = {"destination": "제주", "start_date": START, "nights": 2, "adults": 2, 
 
 def update(trip, args):
     """저장 호출 한 번을 반영한다. 반환: (조건, 오류, 알림)."""
-    applied = trip_plan.apply(trip, [args])
+    applied = trip_plan.apply(trip, [[args]])
     return applied.trip, applied.errors[0], applied.notes
 
 

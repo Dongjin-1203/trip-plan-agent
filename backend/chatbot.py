@@ -326,7 +326,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     system = SYSTEM_PROMPT + "\n" + today_note
     track = facts is not None  # facts를 넘긴 호출자(웹 화면)만 계획 수립·초안 제안 흐름을 쓴다.
     facts = dict(facts or {})
-    saves: list[dict] = []    # 이번 턴에 나온 조건 저장 호출의 인자 전부. 매번 턴 시작 조건에서 최종 상태를 다시 계산한다.
+    saves: list[list[dict]] = []  # 이번 턴에 나온 조건 저장 호출의 인자 전부(모델 응답별). 매번 턴 시작 조건에서 최종 상태를 다시 계산한다.
     refused: list[str] = []   # 이번 턴에서 거절한 조건의 안내 문구
     unread: list[str] = []    # 아직 읽지 못한 항목의 안내 문구
     locked: set[str] = set()  # 범위 밖이라 방금 지운 예전 조건. 사용자가 안내를 보기 전인 이번 턴에는 받지 않는다.
@@ -356,7 +356,6 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     done: set = set()
     new_lookup = False
     trip_turn = False  # 이번 턴에 계획 수립 도구를 불렀는지
-    waiting = False  # 인원을 한쪽만 받아 턴을 끝내지 않고 다른 쪽 저장을 한 번 더 기다리는 중인지
 
     # 예외 원문에 키 일부가 포함될 수 있어 종류별 고정 문구만 사용한다.
     try:
@@ -391,9 +390,9 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
             if last:
                 messages.append(SystemMessage(LIMIT_NOTICE))
             hidden = bool((facts.get("trip") or {}).get("reset"))
-            response = yield from _stream_model(llm if last else llm_with_tools, messages, show=not hidden and not waiting)
+            response = yield from _stream_model(llm if last else llm_with_tools, messages, show=not hidden)
             model_calls += 1
-            if (last or not response.tool_calls) and not waiting:  # 기다리던 저장이 없으면 모델 글을 버리고 아래에서 안내나 요약으로 끝낸다.
+            if last or not response.tool_calls:
                 limit_hit = last and bool(logs)
                 answer = response.text
                 if hidden:  # 모델이 예전 계획을 이어 쓰거나 고쳐도 내보내지 않고, 조회 결과와 조건 재입력 안내만 보여 준다.
@@ -422,7 +421,24 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 yield {"type": "final", "answer": answer, "trace": trace, "facts": facts, "offer": offer}
                 return
             messages.append(response)
-            if kind == "draft" and any(c["name"] == DRAFT_TOOL.name for c in response.tool_calls) and facts:
+            # 조건 저장 → 초안·동의 확인 → 조회 순으로 처리한다. 같은 응답의 조회가 새 조건과 동의 여부를 따르게 하기 위해서다.
+            calls = response.tool_calls
+            save_calls = [c for c in calls if c["name"] == save_trip_info.name]
+            trip_turn = trip_turn or any(c["name"] in trip_plan.TRIP_TOOLS for c in calls)
+            if save_calls:
+                # 하나씩 저장하지 않고 이번 턴의 저장을 모두 모아 최종 상태를 한 번에 계산한다.
+                saves.append([c["args"] for c in save_calls])
+                applied = trip_plan.apply(start_trip, saves, locked, stage=(facts.get("trip") or {}).get("stage"))
+                facts = {**facts, "trip": applied.trip}
+                refused, unread = applied.refused, applied.unread
+                for call, errors in zip(save_calls, applied.errors[-len(save_calls):]):
+                    desc = _describe(call)
+                    yield {"type": "status", "label": desc, "line": desc}
+                    tool_message, log = _saved_trip(call, errors, applied)
+                    messages.append(tool_message)
+                    logs.append(log)
+                    yield {"type": "status", "label": desc, "line": _result_line(log)}
+            if not refused and kind == "draft" and any(c["name"] == DRAFT_TOOL.name for c in response.tool_calls) and facts:
                 # 동의를 받았으니 검사를 통과한 조회 결과만 근거로 초안을 만든다. 모델이 다시 쓰지 않는다.
                 yield {"type": "status", "label": "📝 여행 계획 초안 작성 중...", "line": "조건·status 검사 후 통과한 결과만 사용"}
                 draft = draft_from_facts(facts)  # 글자 스트리밍 없이 final의 draft를 화면이 카드·지도로 그린다.
@@ -437,23 +453,6 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 answer = draft["text"] + ("\n\n---\n" + FOOD_OFFER_TEXT if offer else "")
                 yield {"type": "final", "answer": answer, "trace": build_trace(logs, model_calls, draft["text"]), "facts": facts, "offer": offer, "draft": draft["view"]}
                 return
-            # 조건 저장 → 동의 확인 → 조회 순으로 처리한다. 같은 응답의 조회가 새 조건과 동의 여부를 따르게 하기 위해서다.
-            calls = response.tool_calls
-            save_calls = [c for c in calls if c["name"] == save_trip_info.name]
-            trip_turn = trip_turn or any(c["name"] in trip_plan.TRIP_TOOLS for c in calls)
-            if save_calls:
-                # 하나씩 저장하지 않고 이번 턴의 저장을 모두 모아 최종 상태를 한 번에 계산한다.
-                saves += [c["args"] for c in save_calls]
-                applied = trip_plan.apply(start_trip, saves, locked, stage=(facts.get("trip") or {}).get("stage"))
-                facts = {**facts, "trip": applied.trip}
-                refused, unread = applied.refused, applied.unread
-                for call, errors in zip(save_calls, applied.errors[-len(save_calls):]):
-                    desc = _describe(call)
-                    yield {"type": "status", "label": desc, "line": desc}
-                    tool_message, log = _saved_trip(call, errors, applied)
-                    messages.append(tool_message)
-                    logs.append(log)
-                    yield {"type": "status", "label": desc, "line": _result_line(log)}
             # 거절한 조건이 있으면 안내로 턴을 끝내므로 동의 확인과 조회는 하지 않는다.
             others = [] if refused else sorted((c for c in calls if c not in save_calls), key=lambda c: c["name"] != confirm_trip_plan.name)
             for call in others:
@@ -483,12 +482,6 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 new_lookup = new_lookup or changed
             trip = facts.get("trip") or {}
             ready = trip_turn and trip.get("stage") == "intake" and trip_plan.complete(trip) and not trip.get("reset")
-            # 인원을 한쪽만 받았으면 모델이 다른 쪽을 이어서 저장하는지 보고 나서 거절하거나 요약한다.
-            waiting = bool(save_calls) and applied.waiting and bool(refused or ready)
-            if waiting:
-                answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
-                messages += [ToolMessage(content="인원을 확인하기 전이라 실행하지 않았다.", tool_call_id=c["id"]) for c in calls if c["id"] not in answered]
-                continue
             if refused and not (ready and was_ready):
                 # 거절한 조건이 있으면 모델에 다시 맡기지 않고 코드가 안내하고 턴을 끝낸다.
                 # 사용자가 말한 조건과 다른 값으로 동의를 받지 않도록, 이미 확인한 조건이 있을 때만 요약을 다시 보여 준다.

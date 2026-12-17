@@ -34,7 +34,7 @@ const START = "2026-11-14";
 const MAX_NIGHTS = 2;
 const MAX_TRAVELERS = 5;
 const NIGHTS_LIMIT = "여행 기간은 당일치기부터 최대 2박 3일까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요.";
-const PEOPLE_LIMIT = "인원은 성인과 아동을 합쳐 최대 5명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요.";
+const PEOPLE_LIMIT = "인원은 성인과 아동을 합쳐 최대 5명까지 계획할 수 있어요. 이 범위 안에서 성인과 아동 인원을 함께 다시 알려 주세요.";
 
 const ADULTS_INVALID = "성인은 1명 이상이어야 해요. 성인 인원을 다시 알려 주세요.";
 
