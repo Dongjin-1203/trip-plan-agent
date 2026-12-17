@@ -1,0 +1,55 @@
+# 모든 PR에서 백엔드 테스트와 프론트엔드 빌드를 돌린다. 배포는 하지 않는다(배포는 main push 후 Cloud Build).
+# paths 필터를 넣지 않는다: 필수 검사로 지정하면 건너뛴 검사 때문에 머지가 막힌다.
+# job의 name은 main 필수 검사 이름으로 쓰이므로, 바꾸면 저장소 설정도 같이 바꿔야 한다.
+name: PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12" # backend/Dockerfile, infra/cloudbuild.backend.yaml과 같은 버전
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run pytest
+        run: pytest
+
+  frontend-build:
+    name: Frontend build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22" # frontend/Dockerfile과 같은 버전
+      - name: Install dependencies
+        run: npm ci
+      - name: Build (includes type check)
+        run: npm run build
