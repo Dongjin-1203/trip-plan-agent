@@ -15,20 +15,32 @@ export class ApiError extends Error {
   }
 }
 
+// 하루 상한이면 몇 시간이 남을 수 있어 1분이 넘으면 시간·분으로 보여 준다(일찍 다시 오지 않게 올림).
+function waitText(seconds: number): string {
+  if (seconds <= 60) return `${Math.ceil(seconds)}초`;
+  const minutes = Math.ceil(seconds / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h && `${h}시간`, m && `${m}분`].filter(Boolean).join(" ");
+}
+
 async function toError(res: Response): Promise<ApiError> {
   let detail = "";
   let retry: number | undefined;
+  let daily = false; // 하루 상한(IP별·서비스 전체)은 서버 문구로 구분해 보여 준다
   try {
     const body = await res.json();
     detail = typeof body?.detail === "string" ? body.detail : "";
     if (typeof body?.retry_after === "number") retry = body.retry_after;
+    daily = typeof body?.scope === "string";
   } catch {
     /* 본문이 JSON이 아님 */
   }
   const header = Number(res.headers.get("retry-after"));
   if (retry === undefined && Number.isFinite(header) && header > 0) retry = header;
   if (res.status === 429) {
-    const wait = retry ? `${Math.ceil(retry)}초 뒤에` : "잠시 뒤에";
+    if (daily && detail) return new ApiError(429, retry ? `${detail} (${waitText(retry)} 뒤)` : detail, retry);
+    const wait = retry ? `${waitText(retry)} 뒤에` : "잠시 뒤에";
     return new ApiError(429, `요청이 너무 많아요. ${wait} 다시 시도해 주세요.`, retry);
   }
   return new ApiError(res.status, detail || `요청에 실패했어요 (${res.status})`);

@@ -8,6 +8,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.background import BackgroundTask
 
 import config
@@ -22,6 +23,11 @@ logger = logging.getLogger("travel_api")
 logging.basicConfig(level=logging.INFO)
 
 GENERIC_ERROR = "답변을 가져오는 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."
+LIMIT_DETAILS = {  # ratelimit.RateLimited.scope별 안내
+    None: "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
+    "ip": "지금 접속한 네트워크에서 오늘 쓸 수 있는 횟수를 모두 사용했어요. 한국 시간 자정 이후에 다시 이용해 주세요.",
+    "service": "오늘 서비스 전체의 이용 횟수가 모두 사용됐어요. 한국 시간 자정 이후에 다시 이용해 주세요.",
+}
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 SESSION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -70,6 +76,15 @@ def client_ip(request: Request) -> str:
     if forwarded:  # Cloud Run은 실제 접속자 IP를 목록 맨 끝에 붙인다
         return forwarded.split(",")[-1].strip()[:64]
     return request.client.host if request.client else "unknown"
+
+
+def daily_ip(request: Request) -> str:
+    """IP별 하루 제한에 쓸 접속자 IP. 확인할 수 없으면 빈 문자열이고, 이런 요청은 모두 미확인 묶음 하나로 센다.
+    운영(TRUST_CLIENT_IP_HEADER 켜짐)에서는 BFF가 넘긴 공개 IP만 쓴다. 이때 연결 상대는 접속자가 아니라 웹 서버라서 대신 쓰지 않는다.
+    로컬 개발(꺼짐)에서는 분당 제한과 같은 주소(X-Forwarded-For 마지막 값, 없으면 연결 상대)를 쓴다."""
+    if settings.TRUST_CLIENT_IP_HEADER:
+        return ratelimit.public_ip(request.headers.get("x-client-ip", ""))
+    return client_ip(request)
 
 
 def _own_session_or_404(db, client_id: str, session_id: str):
@@ -202,17 +217,28 @@ def _chat_stream(session_id: str, client_id: str, question: str, food_request: d
         db.close()
 
 
+def _limit_response(check) -> JSONResponse | None:
+    """사용량 제한을 확인한다. 통과하면 None. 횟수를 셀 수 없으면(DB 오류) 통과시키지 않고 503으로 막는다."""
+    try:
+        check()
+    except ratelimit.RateLimited as e:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": LIMIT_DETAILS[e.scope], "retry_after": e.retry_after, **({"scope": e.scope} if e.scope else {})},
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except SQLAlchemyError as e:  # 원문에는 SQL과 사용자 ID·IP가 들어갈 수 있어 종류만 남긴다
+        logger.error("usage limit check failed: %s", type(e).__name__)
+        return JSONResponse(status_code=503, content={"detail": "지금은 요청을 처리할 수 없어요. 잠시 후 다시 시도해 주세요."})
+    return None
+
+
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client_id)):
     with SessionLocal() as db:
-        try:
-            ratelimit.check(db, client_id, client_ip(request))
-        except ratelimit.RateLimited as e:
-            return JSONResponse(
-                status_code=429,
-                content={"detail": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "retry_after": e.retry_after},
-                headers={"Retry-After": str(e.retry_after)},
-            )
+        if blocked := _limit_response(lambda: ratelimit.check(db, client_id, client_ip(request))):
+            return blocked
+        session = None
         if req.session_id:
             session = _own_session_or_404(db, client_id, req.session_id)
             if req.regenerate:
@@ -220,7 +246,10 @@ def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client
                 if stored is None:
                     raise HTTPException(409, "다시 생성할 답변이 없어요.")
                 req.message = stored  # 저장된 질문으로 다시 처리한다(클라이언트가 보낸 문장은 쓰지 않는다)
-        else:
+        # 모델·외부 API를 부르게 될 요청만 하루 상한(IP별, 전체)에 넣는다(위에서 거절된 요청은 세지 않는다).
+        if blocked := _limit_response(lambda: ratelimit.check_daily(db, daily_ip(request))):
+            return blocked
+        if session is None:
             session = store.create_session(db, client_id, req.message)
         session_id = session.id
 

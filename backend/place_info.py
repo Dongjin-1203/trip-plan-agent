@@ -2,14 +2,20 @@
 
 웹 정보는 틀리거나 오래됐을 수 있어서 다음 규칙으로 걸러서 쓴다(모델이 채우게 두지 않는다).
 - 검색 결과에서 확인한 항목만 받고, 확인 못 한 항목은 비운다("확인 필요").
+- 성공한 검색이 없으면 출처가 적혀 있어도 버리고 캐시하지 않는다(다음 요청에서 다시 찾는다).
 - 출처 URL(검색이 실제로 인용한 주소)이 하나도 없으면 그 장소의 정보는 버린다.
 - 요일별 시간은 정해진 형식(HH:MM-HH:MM, closed)만 받는다. 날짜별 운영 여부는 이 값으로 코드가 계산한다.
 - 공휴일·임시 휴업은 알 수 없으므로 화면과 답변에서 '방문 전 확인'을 붙인다.
-검색은 장소마다 한 번이라 비용이 들어서 결과를 캐시한다(set_cache로 DB 캐시를 연결한다)."""
+검색은 장소마다 한 번이라 비용이 들어서 결과를 캐시하고(set_cache로 DB 캐시를 연결한다),
+요청 하나가 새로 실행하는 검색 도구 호출 수를 SearchBudget으로 제한한다(캐시로 답한 것은 세지 않는다)."""
 import hashlib
 import json
+import logging
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
 
 from langchain_core.tools import tool
@@ -17,7 +23,7 @@ from langsmith import traceable
 from openai import OpenAI
 from pydantic import BaseModel
 
-from config import get_api_key, get_model_name, get_setting
+from config import get_api_key, get_limit, get_model_name, get_setting
 from weather import now_kst, resolve_future, weekday_name
 
 SOURCE = "웹 검색(OpenAI web_search)"
@@ -26,6 +32,8 @@ MAX_DATES = 7
 MAX_MENU = 5
 MAX_SOURCES = 3
 CACHE_DAYS = 7
+DEFAULT_SEARCH_LIMIT = 12  # 요청 하나의 새 웹 검색(도구 호출) 상한. WEB_SEARCH_LIMIT_PER_REQUEST로 바꾼다
+CALLS_PER_PLACE = 1  # 장소 하나에 허용하는 검색 도구 호출 수. 상한 12건으로 관광지 6곳과 식당 6곳을 모두 조회할 수 있는 값
 SEARCH_TIMEOUT = 45
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KO = dict(zip(DAYS, "월화수목금토일"))
@@ -40,6 +48,41 @@ _cache_put = None
 def set_cache(get, put) -> None:
     global _cache_get, _cache_put
     _cache_get, _cache_put = get, put
+
+
+class SearchBudget:
+    """요청 하나가 새로 실행할 수 있는 웹 검색 도구 호출 수. 병렬로 도는 검색이 함께 쓰므로 잠그고 센다.
+    검색 전에 최대 호출 수를 예약하고(reserve), 응답을 받으면 실제 호출 수로 맞춘다(settle)."""
+
+    def __init__(self):
+        self._left = get_limit("WEB_SEARCH_LIMIT_PER_REQUEST", DEFAULT_SEARCH_LIMIT)
+        self._lock = threading.Lock()
+
+    def reserve(self, calls: int) -> bool:
+        """호출 수를 미리 뺀다. 남은 것이 모자라면 빼지 않고 False."""
+        with self._lock:
+            if self._left < calls:
+                return False
+            self._left -= calls
+            return True
+
+    def settle(self, reserved: int, actual: int) -> None:
+        """예약한 수를 실제 호출 수로 맞춘다. 예약보다 많이 실행됐으면 그만큼 더 빼서 다음 검색을 막는다."""
+        with self._lock:
+            self._left += reserved - actual
+
+
+_budget: ContextVar[SearchBudget | None] = ContextVar("web_search_budget", default=None)
+
+
+@contextmanager
+def use_budget(budget: SearchBudget | None):
+    """이 블록 안의 조회가 budget을 함께 쓴다. 도구 인자는 모델이 채우므로 인자로 받지 않는다."""
+    token = _budget.set(budget)
+    try:
+        yield
+    finally:
+        _budget.reset(token)
 
 
 class PlaceRef(BaseModel):
@@ -75,16 +118,24 @@ def _prompt(name: str, address: str, kind: str) -> str:
     )
 
 
-def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict]]:
-    """OpenAI 웹검색으로 한 장소를 조회한다. 반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}])."""
+def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], int, bool]:
+    """OpenAI 웹검색으로 한 장소를 조회한다.
+    반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}], 검색 도구 호출 수, 성공한 검색이 있었는지)."""
     client = OpenAI(api_key=get_api_key(), timeout=SEARCH_TIMEOUT, max_retries=0)
     resp = client.responses.create(
         model=_model(),
         input=_prompt(name, address, kind),
         tools=[{"type": "web_search", "user_location": {"type": "approximate", "country": "KR"}}],
+        max_tool_calls=CALLS_PER_PLACE,  # 응답 하나의 내장 도구 호출 합계(검색·페이지 열기 등). 넘는 호출은 실행되지 않는다
         max_output_tokens=900,
         store=False,
     )
+    calls = [item for item in resp.output if getattr(item, "type", "") == "web_search_call"]
+    # 완료된 호출의 동작 종류가 "search"로 명시된 것만 검색 성공으로 본다. 종류는 응답에서 빠질 수 있고, 그때는 확인하지 못한 것으로 다룬다.
+    actions = [getattr(getattr(c, "action", None), "type", None) for c in calls if c.status == "completed"]
+    searched = "search" in actions
+    if any(a not in ("search", "open_page", "find_in_page") for a in actions):  # 계속 나오면 모든 조회가 확인 실패가 된다
+        logging.getLogger("travel_api").warning("web search call completed without a known action type")
     sources: list[dict] = []
     for item in resp.output:
         if getattr(item, "type", "") != "message":
@@ -93,7 +144,7 @@ def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict]]:
             for ann in getattr(part, "annotations", None) or []:
                 if getattr(ann, "type", "") == "url_citation":
                     sources.append({"title": (ann.title or "")[:80], "url": ann.url})
-    return resp.output_text, sources
+    return resp.output_text, sources, len(calls), searched
 
 
 def _clean_sources(sources: list[dict]) -> list[dict]:
@@ -128,6 +179,10 @@ def _text(v, limit: int = 120) -> str | None:
     return v.strip()[:limit] if isinstance(v, str) and v.strip() else None
 
 
+def _not_found() -> dict:
+    return {"status": "not_found", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": []}
+
+
 def parse(text: str, sources: list[dict], kind: str) -> dict:
     """모델이 낸 글을 검증해 정리한다. 검증을 통과한 항목만 남긴다. 반환 status: found / not_found."""
     sources = _clean_sources(sources)
@@ -136,7 +191,7 @@ def parse(text: str, sources: list[dict], kind: str) -> dict:
         data = json.loads(m.group(0)) if m else None
     except ValueError:
         data = None
-    empty = {"status": "not_found", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": []}
+    empty = _not_found()
     if not isinstance(data, dict) or data.get("found") is not True or not sources:
         return empty  # 출처 없는 정보는 쓰지 않는다
     wh = data.get("weekly_hours") if isinstance(data.get("weekly_hours"), dict) else {}
@@ -166,7 +221,7 @@ def _key(name: str, address: str, kind: str) -> str:
     return hashlib.sha1(f"{kind}|{name.strip()}|{address.strip()}".encode()).hexdigest()
 
 
-def _one(ref: PlaceRef, kind: str) -> dict:
+def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
     base = {"name": ref.name, "address": ref.address, "kind": kind}
     key = _key(ref.name, ref.address, kind)
     if _cache_get:
@@ -176,10 +231,17 @@ def _one(ref: PlaceRef, kind: str) -> dict:
             hit = None
         if hit:
             return {**base, **hit, "cached": True}
+    if not budget.reserve(CALLS_PER_PLACE):  # 검색하지 않은 결과이므로 캐시에 넣지 않는다
+        return {**base, **_not_found(), "cached": False, "search_limited": True}
     try:
-        text, sources = _web_search(ref.name, ref.address, kind)
+        text, sources, calls, searched = _web_search(ref.name, ref.address, kind)
+        budget.settle(CALLS_PER_PLACE, calls)
+        if calls > CALLS_PER_PLACE:
+            logging.getLogger("travel_api").warning("web search used %d tool calls (allowed %d)", calls, CALLS_PER_PLACE)
+        if not searched:  # 검색하지 않았거나 실패했다. 출처가 적혀 있어도 확인한 것이 아니므로 쓰지 않고, 다음에 다시 찾도록 캐시하지 않는다
+            return {**base, **_not_found(), "cached": False}
         info = parse(text, sources, kind)
-    except Exception:  # 키·네트워크·모델 오류. 내부 정보는 노출하지 않는다.
+    except Exception:  # 키·네트워크·모델 오류. 내부 정보는 노출하지 않는다. 검색이 실행됐을 수 있어 예약은 돌려주지 않는다.
         return {**base, "status": "error", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": [], "cached": False}
     info["queried_at"] = now_kst().isoformat(timespec="seconds")
     if _cache_put:
@@ -202,8 +264,9 @@ def lookup_places_info(places: list[dict], kind: str = "attraction", dates: list
         d, _ = resolve_future(text)
         if d is not None and d not in days:
             days.append(d)
+    budget = _budget.get() or SearchBudget()  # 작업 스레드에는 문맥이 이어지지 않아 여기서 꺼내 넘긴다
     with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(lambda r: _one(r, kind), refs))
+        results = list(pool.map(lambda r: _one(r, kind, budget), refs))
     for r in results:
         if r["status"] == "found" and days:
             r["by_date"] = {f"{d.isoformat()}({weekday_name(d)})": day_state(r, d) for d in days}

@@ -1,7 +1,7 @@
 // docs/API.md 를 따르는 개발용 목(mock) 백엔드. 실제 모델·DB 없이 화면 흐름을 확인한다.
 //   node mock/server.mjs   (PORT 기본 8000)
 // 시나리오 키워드: "날씨" → 날씨 답변 + 초안 제안 / "네, 작성해" → 초안 + 맛집 폼 제안 /
-//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기 성인 3명 아동 2명" → 당일치기 요약+동의(plan), 동의하면 같은 대화에서 확인한 조건으로 계획 / "3박 계획"·"총 6명"·"성인 0명"처럼 범위를 벗어나면 안내("숙소 3박" 같은 단독 조회는 제외) / regenerate:true → 마지막 쌍 교체
+//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "하루 상한" → 서비스 전체 상한("오류"와 함께 쓰면 다시 시도할 때) / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기 성인 3명 아동 2명" → 당일치기 요약+동의(plan), 동의하면 같은 대화에서 확인한 조건으로 계획 / "3박 계획"·"총 6명"·"성인 0명"처럼 범위를 벗어나면 안내("숙소 3박" 같은 단독 조회는 제외) / regenerate:true → 마지막 쌍 교체
 import http from "node:http";
 import crypto from "node:crypto";
 
@@ -174,6 +174,9 @@ async function chat(req, res, cid, body) {
   let msg = body?.message;
   if (typeof msg !== "string" || !msg.trim() || msg.length > 500) return send(res, 422, { detail: "메시지는 1~500자여야 해요." });
   if (msg.includes("429")) return send(res, 429, { detail: "요청이 너무 많아요.", retry_after: 7 }, { "retry-after": "7" });
+  if (msg.includes("하루 상한") && (body.retry || !msg.includes("오류"))) {
+    return send(res, 429, { detail: "오늘 서비스 전체의 이용 횟수가 모두 사용됐어요. 한국 시간 자정 이후에 다시 이용해 주세요.", retry_after: 18720, scope: "service" }, { "retry-after": "18720" });
+  }
 
   const sessions = store.get(cid) ?? store.set(cid, new Map()).get(cid);
   let s = body.session_id ? sessions.get(body.session_id) : null;

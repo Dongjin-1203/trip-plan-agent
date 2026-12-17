@@ -66,9 +66,10 @@ class ChatbotError(Exception):
     """사용자에게 그대로 보여줄 수 있는 안전한 메시지만 담는다."""
 
 
-def _run_tool(call: dict, done: set) -> tuple[ToolMessage, dict]:
+def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = None) -> tuple[ToolMessage, dict]:
     """도구를 실행하고 (모델에 돌려줄 메시지, 실행 기록)을 반환한다.
-    done: 이번 질문에서 이미 실행한 (도구, 인자) 집합. 같은 인자의 반복 검색은 실행하지 않는다."""
+    done: 이번 질문에서 이미 실행한 (도구, 인자) 집합. 같은 인자의 반복 검색은 실행하지 않는다.
+    budget: 이번 질문에서 새로 실행할 수 있는 웹 검색 도구 호출 수."""
     args = call["args"]
     log = {"tool": call["name"], "args": args, "status": "success"}
     key = (call["name"], json.dumps(args, sort_keys=True, ensure_ascii=False))  # 목록 인자도 비교할 수 있게
@@ -83,7 +84,8 @@ def _run_tool(call: dict, done: set) -> tuple[ToolMessage, dict]:
         tool = TOOLS.get(call["name"])
         if tool is None:
             raise PlaceSearchError("알 수 없는 도구입니다.")
-        result = tool.invoke(args)
+        with place_info.use_budget(budget):
+            result = tool.invoke(args)
         if call["name"] == "find_stays":  # 숙소 서브에이전트: 조회한 숙소와 출처·조회 시각을 기록에 남긴다.
             log.update(source=result["source"], queried_at=result["queried_at"], count=len(result["stays"]), stays=result["stays"])
             shown = [{k: v for k, v in st.items() if k != "image"} for st in result["stays"]]
@@ -354,6 +356,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     llm_with_tools = llm.bind_tools(tools)
     logs: list[dict] = []
     done: set = set()
+    budget = place_info.SearchBudget()
     new_lookup = False
     trip_turn = False  # 이번 턴에 계획 수립 도구를 불렀는지
 
@@ -469,7 +472,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                     yield {"type": "status", "label": desc, "line": _result_line(log)}
                     continue
                 skip = _stay_skip_reason(facts.get("trip") or {}, trip_turn) if call["name"] == find_stays.name else None
-                tool_message, log = _skip_stay(call, skip) if skip else _run_tool(call, done)
+                tool_message, log = _skip_stay(call, skip) if skip else _run_tool(call, done, budget)
                 messages.append(tool_message)
                 logs.append(log)
                 yield {"type": "status", "label": desc.replace("중:", "완료:"), "line": _result_line(log)}

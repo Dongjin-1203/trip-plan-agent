@@ -26,6 +26,7 @@ export type PlaceInfo = {
   menu?: { name: string; price?: string | null }[];
   notes?: string | null;
   sources?: { title: string; url: string }[];
+  search_limited?: boolean; // 요청당 웹 검색 상한에 닿아 검색하지 않은 장소
 };
 
 export type TraceStep = {
