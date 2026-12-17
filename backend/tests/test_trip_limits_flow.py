@@ -1,6 +1,7 @@
 """지원 범위를 넘은 요청의 대화 흐름. 모델은 지시를 어기는 경우까지 흉내 내는 대역이고, 외부 조회는 모두 가짜다."""
 import json
 from datetime import timedelta
+from itertools import permutations
 
 import pytest
 from langchain_core.messages import AIMessageChunk
@@ -223,3 +224,111 @@ def test_stays_in_the_same_response_as_consent_follow_the_conditions(stay_calls,
 def test_separate_stay_question_is_unchanged(stay_calls, facts):
     _, final = talk([[find_stays(3)], "바다호텔을 찾았어요."], facts, question="경주 숙소 3박 찾아줘")
     assert len(stay_calls) == 1 and final["answer"] == "바다호텔을 찾았어요."
+
+
+# ── 4. 한 턴의 저장은 최종 상태를 한 번에 계산한다 (호출 순서·묶음과 무관) ──
+def orders(*calls):
+    """같은 저장을 순서대로, 거꾸로 부르는 두 경우."""
+    return [list(calls), list(reversed(calls))]
+
+
+@pytest.mark.parametrize("calls", [
+    *orders(save(nights=1), save(nights=4)),
+    *orders(save(nights=1, style="맛집"), save(nights=3), save(nights=2)),
+])
+def test_old_plan_stays_blocked_after_a_mixed_response(calls):
+    """유효한 값과 거절된 값이 섞이면 차단이 다음 턴에도 유지되고, 조건이 모두 모여야 풀린다."""
+    _, asked = talk([OLD_PLAN], {"trip": {**FULL, "nights": 3, "stage": "done"}})
+    _, mixed = talk([calls, OLD_PLAN], asked["facts"])
+    assert trip_plan.NIGHTS_LIMIT in mixed["answer"] and mixed["offer"] is False and "nights" not in trip_of(mixed)
+    sent, final = talk([OLD_PLAN], mixed["facts"], question="기존 일정 표현만 다듬어줘")
+    assert "4일차" not in sent + final["answer"] and trip_plan.RESET_NOTICE in final["answer"]
+    _, fixed = talk([[save(nights=1)]], final["facts"], question="1박으로 할게요")
+    assert fixed["offer"] == "plan" and "1박 2일" in fixed["answer"]
+
+
+@pytest.mark.parametrize("calls", [*orders(save(adults=3, children=0), save(nights=4)), [save(adults=3, children=0, nights=4)]])
+def test_old_plan_stays_blocked_when_another_condition_is_refused(calls):
+    """지워진 인원을 새로 받아 항목이 다 차더라도, 같은 응답에서 기간을 거절했으면 아직 확인된 조건이 아니다."""
+    _, asked = talk([OLD_PLAN], {"trip": {**FULL, "adults": 4, "children": 4, "stage": "done"}})
+    _, mixed = talk([calls, OLD_PLAN], asked["facts"])
+    assert trip_of(mixed)["adults"] == 3 and mixed["offer"] is False
+    sent, final = talk([OLD_PLAN], mixed["facts"], question="기존 일정 표현만 다듬어줘")
+    assert "4일차" not in sent + final["answer"]
+    _, fixed = talk([[save(nights=2)]], final["facts"], question="2박 그대로요")
+    assert fixed["offer"] == "plan" and "성인 3명" in fixed["answer"] and "2박 3일" in fixed["answer"]
+
+
+@pytest.mark.parametrize("stage,offer", [("confirm", "plan"), ("done", False)])
+@pytest.mark.parametrize("calls", [
+    *orders(save(nights=0), save(nights=4)),
+    *orders(save(nights=0, need_stay=False), save(nights=4)),  # 당일치기에 딸려 온 숙소 값도 함께 버린다
+])
+def test_refused_period_leaves_no_side_effects(calls, stage, offer):
+    _, final = talk([calls, "숙소가 필요한가요?"], {"trip": {**FULL, "stage": stage}}, offer)
+    assert {k: v for k, v in trip_of(final).items() if k != "stage"} == FULL and trip_of(final)["stage"] == stage
+    assert trip_plan.NIGHTS_LIMIT in final["answer"] and final["offer"] == offer
+    _, following = talk([[save(style="맛집 위주")]], final["facts"], final["offer"])
+    assert following["offer"] == "plan" and "2박 3일" in following["answer"] and "숙소 조회: 필요" in following["answer"]
+
+
+@pytest.mark.parametrize("calls", [
+    *orders(save(nights=0), save(nights=4), save(destination="부산", need_stay=False)),
+    *orders(save(nights=0, destination="부산"), save(nights=4, need_stay=False)),
+    [save(nights=4, destination="부산", need_stay=False)],
+])
+def test_separate_valid_changes_are_kept_with_a_refusal(calls):
+    _, final = talk([calls], {"trip": {**FULL, "stage": "confirm"}}, "plan")
+    assert trip_of(final) == {**FULL, "destination": "부산", "need_stay": False, "stage": "confirm"}
+    assert final["answer"].startswith(trip_plan.NIGHTS_LIMIT) and "부산" in final["answer"] and final["offer"] == "plan"
+
+
+@pytest.mark.parametrize("calls", [
+    *orders(save(adults=5), save(adults=6)),
+    *orders(save(adults=3), save(children=3)),
+    *orders(save(adults=0), save(children=2), save(adults=3)),
+    *orders(save(adults=4, children=2), save(adults=2, children=1)),
+])
+def test_refused_people_are_restored_in_any_order(calls):
+    _, final = talk([calls], {"trip": {**FULL, "children": 1, "stage": "confirm"}}, "plan")
+    assert (trip_of(final)["adults"], trip_of(final)["children"]) == (2, 1) and "다시 알려 주세요" in final["answer"]
+
+
+@pytest.mark.parametrize("calls", orders(save(adults=3), save(children=2)))
+def test_valid_people_in_separate_calls_replace_the_old_ones_in_any_order(calls):
+    """기존 성인 4명에서 성인 3명·아동 2명으로 바꾸면, 나눠 불러도 새 값끼리 더한 5명으로 본다."""
+    _, final = talk([calls], {"trip": {**FULL, "adults": 4, "stage": "confirm"}}, "plan")
+    assert (trip_of(final)["adults"], trip_of(final)["children"]) == (3, 2) and final["answer"].startswith("**여행 조건을")
+
+
+def test_refusal_in_a_later_response_undoes_earlier_side_effects_of_the_turn():
+    _, final = talk([[save(destination="부산", nights=0)], [save(nights=4)]], {"trip": {**{k: v for k, v in FULL.items() if k != "start_date"}, "stage": "intake"}})
+    assert trip_of(final)["nights"] == 2 and trip_of(final)["need_stay"] is True and trip_of(final)["destination"] == "부산"
+
+
+@pytest.mark.parametrize("calls", orders(save(start_date="언젠가"), save(start_date=NEXT)))
+def test_readable_date_wins_over_an_unreadable_one_in_any_order(calls):
+    _, final = talk([calls], {"trip": {**FULL, "stage": "confirm"}}, "plan")
+    assert trip_of(final)["start_date"] == NEXT and "이해하지 못했어요" not in final["answer"]
+
+
+@pytest.mark.parametrize("calls", orders(save(nights=1), save(start_date="언젠가")))
+def test_old_plan_stays_blocked_while_a_condition_is_unreadable(calls):
+    _, asked = talk([OLD_PLAN], {"trip": {**FULL, "nights": 3, "stage": "done"}})
+    sent, final = talk([calls, OLD_PLAN], asked["facts"], question="1박, 날짜는 언젠가")
+    assert "4일차" not in sent + final["answer"] and trip_plan.DATE_UNREADABLE in final["answer"] and final["offer"] is False
+    assert trip_of(final)["reset"]
+
+
+def test_consent_and_lookups_are_not_run_with_a_refusal(stay_calls):
+    _, final = talk([[("confirm_trip_plan", {}), find_stays(2), save(nights=4)]], {"trip": {**FULL, "stage": "confirm"}}, "plan")
+    assert stay_calls == [] and [s["tool"] for s in final["trace"]["steps"]] == ["save_trip_info"]
+    assert trip_of(final)["stage"] == "confirm" and final["offer"] == "plan"
+
+
+def test_every_order_of_mixed_saves_gives_the_same_conditions():
+    start = {**FULL, "children": 1, "stage": "confirm"}
+    saves = [{"nights": 0, "need_stay": False}, {"nights": 4, "style": "맛집"}, {"adults": 5}, {"children": 0, "destination": "부산"}, {"start_date": "언젠가"}]
+    results = [trip_plan.apply(start, list(p)) for p in permutations(saves)]
+    assert all(r.trip == results[0].trip and set(r.refused) == {trip_plan.NIGHTS_LIMIT} for r in results)
+    assert results[0].trip == {**FULL, "adults": 5, "children": 0, "destination": "부산", "style": "맛집", "stage": "intake"}

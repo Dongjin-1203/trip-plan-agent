@@ -3,6 +3,7 @@
 단계(trip["stage"]): intake(수집 중) → confirm(요약을 보여 주고 동의 대기) → compose(동의함, 조회 후 작성 중) → done(작성함).
 조건이 바뀌면 다시 intake로 돌아가 동의를 새로 받는다.
 trip["reset"]: 지원 범위를 좁히기 전에 저장된 대화라 조건을 다시 받아야 할 때의 안내 문구 목록. 조건이 다시 모이면 지운다."""
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from langchain_core.tools import tool
@@ -31,7 +32,7 @@ STAY_UNCLEAR = "숙소 조회가 필요한지 다시 알려 주세요."
 RESET_NOTICE = "예전에 저장한 여행 조건이 지금의 지원 범위를 넘어서, 이 계획은 이어서 작성하거나 고칠 수 없어요."
 
 PEOPLE = ("adults", "children")
-# 거절 문구 → 사용자가 다음 입력에서 고칠 때까지 저장하지 않는 항목. 모델이 같은 턴에 값을 바꿔 다시 저장하는 것을 막는다.
+# 거절 문구 → 그 턴에는 바꾸지 않는 항목. 같은 턴에 유효한 값이 함께 와도 쓰지 않는다(모델이 값을 바꿔 다시 저장하는 것을 막는다).
 REFUSED_FIELDS = {
     NIGHTS_LIMIT: ("nights",), NIGHTS_INVALID: ("nights",),
     PEOPLE_LIMIT: PEOPLE, ADULTS_INVALID: PEOPLE, CHILDREN_INVALID: PEOPLE,
@@ -105,7 +106,7 @@ def _clean(args: dict) -> tuple[dict, list[str], list[str]]:
     text("budget", "예산", 60)
     text("style", "취향", 80)
     number("nights", 0, NIGHTS_INVALID, MAX_TRIP_NIGHTS, NIGHTS_LIMIT)
-    number("adults", MIN_ADULTS, ADULTS_INVALID)  # 합산 상한은 update에서 본다
+    number("adults", MIN_ADULTS, ADULTS_INVALID)  # 합산 상한은 apply에서 본다
     number("children", 0, CHILDREN_INVALID)
     if args.get("need_stay") is not None:
         if isinstance(args["need_stay"], bool):
@@ -147,32 +148,62 @@ def reopen_unsupported(trip: dict) -> tuple[dict, list[str]]:
     return trip, errors
 
 
-def restore(trip: dict, start: dict, fields) -> dict:
-    """거절된 항목을 이번 턴이 시작할 때의 값으로 되돌린다. 나눠 저장한 인원의 일부만 남지 않게 한다."""
-    return {**{k: v for k, v in trip.items() if k not in fields}, **{k: start[k] for k in fields if k in start}}
+@dataclass
+class Applied:
+    """한 턴의 저장을 모두 반영한 결과."""
+    trip: dict
+    errors: list[list[str]]  # 호출별 오류 문구(saves와 같은 순서)
+    refused: list[str]       # 거절한 조건의 안내 문구. 사용자가 다음 입력에서 고쳐야 한다.
+    unread: list[str]        # 아직 읽지 못한 항목의 안내 문구. 모델이 같은 턴에 표기를 고쳐 저장하면 사라진다.
+    notes: list[str]
 
 
-def update(trip: dict | None, args: dict) -> tuple[dict, list[str], list[str]]:
-    """저장된 조건에 새로 들은 항목을 합친다. 값이 바뀌면 단계를 intake로 되돌려 동의를 다시 받게 한다.
-    지원 범위를 넘는 값은 줄여서 저장하지 않고 오류로 거절하며, 이전 값은 그대로 둔다."""
-    before = dict(trip or {})
-    stage, reset = before.pop("stage", None), before.pop("reset", None)
-    fields, errors, notes = _clean(args)
-    if _too_many({**before, **fields}):  # 인원을 여러 번에 나눠 말해도 합계로 판단한다.
-        fields.pop("adults", None)
-        fields.pop("children", None)
-        errors.append(PEOPLE_LIMIT)
-    merged = {**before, **fields}
-    if merged.get("nights") == 0 and merged.pop("need_stay", None):
+def apply(start: dict | None, saves: list[dict], locked=(), stage: str | None = None) -> Applied:
+    """턴이 시작할 때의 조건(start)에 이번 턴의 저장 호출 전부(saves)를 반영한 최종 조건을 한 번에 계산한다.
+    호출마다 저장했다가 되돌리지 않으므로, 거절된 값이 단계·reset·숙소 여부에 남기는 부수 효과가 없고 유효한 값과 거절된 값의 호출 순서도 결과를 바꾸지 않는다.
+    한 항목이라도 거절되면 그 항목은 시작 값을 유지하고, 다른 항목의 유효한 변경은 반영한다.
+    locked: 이번 턴에 받지 않는 항목. stage: 이번 턴에 바뀐 단계(동의를 확인했으면 "compose"). 없으면 start의 단계를 쓴다."""
+    before = dict(start or {})
+    begin, reset = before.pop("stage", None), before.pop("reset", None)
+    stage = stage or begin
+    cleaned = [_clean({k: v for k, v in args.items() if k not in locked}) for args in saves]
+    errors = [errs for _, errs, _ in cleaned]
+    notes = [n for _, _, ns in cleaned for n in ns]
+    stay_dropped = False
+    for fields, _, _ in cleaned:
+        if fields.get("nights") == 0:  # 당일치기에 딸려 온 숙소 값은 조건이 아니다.
+            stay_dropped = bool(fields.pop("need_stay", None)) or stay_dropped
+
+    refused_fields = {f for errs in errors for e in errs for f in REFUSED_FIELDS.get(e, ())}
+    said = {key: [fields[key] for fields, _, _ in cleaned if key in fields] for key in PEOPLE}
+    if any(said.values()) and not refused_fields & set(PEOPLE):
+        # 여러 번에 나눠 말해도 합계로 판단한다. 같은 항목을 다르게 말했으면 큰 값으로 보아 순서와 무관하게 한다.
+        if _too_many({**before, **{key: max(values) for key, values in said.items() if values}}):
+            refused_fields.update(PEOPLE)
+            for fields, errs, _ in cleaned:
+                if any(key in fields for key in PEOPLE):
+                    errs.append(PEOPLE_LIMIT)
+
+    changes = {k: v for fields, _, _ in cleaned for k, v in fields.items() if k not in refused_fields}
+    merged = {**before, **changes}
+    if merged.get("nights") == 0:
         # 당일치기에는 숙소 여부를 저장하지 않는다. 나중에 1박 이상으로 바꾸면 다시 묻게 된다.
-        notes.append("당일치기라 숙소는 조회하지 않는다. 숙박을 원하면 몇 박인지 알려 달라고 안내한다.")
-    # 동의 대기 중에 거절이 생겨도 다시 요약해 동의를 받는다(직전 동의 질문이 거절 안내로 끊기지 않게).
-    if stage is None or merged != before or (errors and stage in ("confirm", "compose")):
+        if merged.pop("need_stay", None) or stay_dropped:
+            notes.append("당일치기라 숙소는 조회하지 않는다. 숙박을 원하면 몇 박인지 알려 달라고 안내한다.")
+
+    flat = list(dict.fromkeys(e for errs in errors for e in errs))
+    refused = [e for e in flat if e in REFUSED_FIELDS]
+    unread = [
+        e for e in flat if (field := RETRYABLE.get(e)) and field not in changes and field not in refused_fields
+        and not (field == "need_stay" and merged.get("nights") == 0)
+    ]
+    # 값이 바뀌면 동의를 새로 받는다. 동의 대기 중에 받지 못한 값이 있어도 다시 요약해 동의를 받는다(동의 질문이 거절 안내로 끊기지 않게).
+    if stage is None or merged != before or ((refused or unread) and stage in ("confirm", "compose")):
         stage = "intake"
-    out = {**merged, "stage": stage}
-    if reset and not complete(out):
-        out["reset"] = reset
-    return out, errors, notes
+    trip = {**merged, "stage": stage}
+    if reset and (refused or unread or not complete(trip)):
+        trip["reset"] = reset  # 받지 못한 값 없이 조건이 모두 모여야 차단을 푼다.
+    return Applied(trip, errors, refused, unread, notes)
 
 
 def missing(trip: dict | None) -> list[str]:
