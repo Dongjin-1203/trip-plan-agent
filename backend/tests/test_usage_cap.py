@@ -604,7 +604,8 @@ def test_unknown_action_type_leaves_one_warning_without_place_details(monkeypatc
     info = run_turn(monkeypatch, [call(0, 1)])[0]
     assert (info["status"] == "found") == (action == "search")
     messages = [r.getMessage() for r in caplog.records if r.name == "travel_api"]
-    assert messages == (["web search call completed without a known action type"] if warned else [])
+    dropped = [] if action == "search" else ["place info dropped: no_completed_search"]
+    assert messages == (["web search call completed without a known action type"] if warned else []) + dropped
     assert info["name"] not in caplog.text
 
 

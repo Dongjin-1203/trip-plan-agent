@@ -6,6 +6,7 @@
 - 출처 URL(검색이 실제로 인용한 주소)이 하나도 없으면 그 장소의 정보는 버린다.
 - 요일별 시간은 정해진 형식(HH:MM-HH:MM, closed)만 받는다. 날짜별 운영 여부는 이 값으로 코드가 계산한다.
 - 공휴일·임시 휴업은 알 수 없으므로 화면과 답변에서 '방문 전 확인'을 붙인다.
+- 결과를 쓰지 못하면 이유를 정해진 이름으로만 로그에 남긴다(_drop). 장소·질문·응답·URL·예외 내용은 남기지 않는다.
 검색은 장소마다 한 번이라 비용이 들어서 결과를 캐시하고(set_cache로 DB 캐시를 연결한다),
 요청 하나가 새로 실행하는 검색 도구 호출 수를 SearchBudget으로 제한한다(캐시로 답한 것은 세지 않는다)."""
 import hashlib
@@ -39,6 +40,19 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KO = dict(zip(DAYS, "월화수목금토일"))
 _HOURS = re.compile(r"^(\d{1,2}):(\d{2})\s*[-~–]\s*(\d{1,2}):(\d{2})$")
 _PRICE = re.compile(r"^[\d,]{3,9}원$")
+# 코드 블록의 줄 경계. LF·CRLF·CR만 같게 본다. splitlines는 JSON 문자열 안에 그대로 올 수 있는 U+2028·U+0085에서도 줄을 나눠 정상 값을 깨뜨린다.
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+# 결과를 쓰지 못한 이유. 로그에는 이 이름만 남긴다. 뜻은 backend/README.md에 적는다.
+NO_JSON = "no_json"
+FOUND_NOT_TRUE = "found_not_true"
+NO_CITATION = "no_citation"
+NO_HTTPS_CITATION = "no_https_citation"
+NO_USABLE_VALUE = "no_usable_value"
+NO_COMPLETED_SEARCH = "no_completed_search"
+SEARCH_LIMIT = "search_limit"
+CACHED_MISS = "cached_miss"
+LOOKUP_ERROR = "lookup_error"
 
 # 캐시: (key) -> payload | None, (key, payload, days). 운영에서는 api가 DB 구현을 연결한다.
 _cache_get = None
@@ -99,10 +113,11 @@ def _model() -> str:
 
 
 def _prompt(name: str, address: str, kind: str) -> str:
+    # 출처 인용(url_citation)은 글에 인용이 있어야 응답에 담긴다. JSON만 쓰게 하면 인용이 비어 결과를 모두 버리게 된다.
     label = "식당" if kind == "restaurant" else "관광지"
     menu = '  "menu": [{"name": "메뉴명", "price": "12,000원" 또는 null}] (최대 5개, 확인한 것만, 없으면 []),\n' if kind == "restaurant" else ""
     return (
-        f"다음 {label}의 정보를 웹에서 찾아 JSON 하나만 출력하라. 다른 글은 쓰지 않는다.\n"
+        f"다음 {label}의 정보를 웹에서 찾아 JSON 하나를 출력하라. JSON 다음 줄에는 근거로 쓴 웹 페이지를 출처로 인용하라.\n"
         f"장소: {name}\n주소: {address or '(알 수 없음)'}\n\n"
         "규칙:\n"
         "- 웹 페이지에서 실제로 확인한 내용만 쓴다. 확인하지 못한 항목은 null로 둔다. 추측, 일반론, '보통'은 쓰지 않는다.\n"
@@ -183,17 +198,60 @@ def _not_found() -> dict:
     return {"status": "not_found", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": []}
 
 
-def parse(text: str, sources: list[dict], kind: str) -> dict:
-    """모델이 낸 글을 검증해 정리한다. 검증을 통과한 항목만 남긴다. 반환 status: found / not_found."""
-    sources = _clean_sources(sources)
-    m = re.search(r"\{.*\}", text or "", re.S)
+def _drop(reason: str) -> dict:
+    """결과를 쓰지 못한 이유의 이름만 로그에 남기고 빈 결과를 돌려준다."""
+    logging.getLogger("travel_api").warning("place info dropped: %s", reason)
+    return _not_found()
+
+
+def _unique_keys(pairs: list[tuple]) -> dict:
+    """JSON 객체 해석 정책: 어느 깊이에서든 키가 중복되면 어느 값이 맞는지 알 수 없으므로 해석 실패로 본다."""
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+_DECODER = json.JSONDecoder(object_pairs_hook=_unique_keys)
+
+
+def _first_json(text: str) -> dict | None:
+    """프롬프트가 정한 자리, 곧 응답의 맨 앞에 있는 JSON 객체 하나만 읽는다. 다른 자리는 찾지 않는다.
+    - 맨 앞이 ``` 또는 ```json(언어 표시의 앞뒤 공백·대소문자 무시) 코드 블록이면 닫는 ``` 줄까지의 내용 전체를 JSON으로 읽는다. 닫는 줄이 없으면(잘림) 버린다.
+    - 맨 앞이 {이면 그 자리에서 객체 하나를 읽는다. 뒤에 붙은 출처 인용 등은 보지 않는다.
+    최상위 객체 하나만 읽으므로 중첩·배열 안의 값이 결과가 되지 않는다. "found"가 없거나 해석에 실패하면(중복 키 포함) None."""
+    text = (text or "").strip()
     try:
-        data = json.loads(m.group(0)) if m else None
-    except ValueError:
-        data = None
-    empty = _not_found()
-    if not isinstance(data, dict) or data.get("found") is not True or not sources:
-        return empty  # 출처 없는 정보는 쓰지 않는다
+        if text.startswith("```"):
+            first, *lines = _LINE_BREAK.split(text)
+            if first[3:].strip(" \t").lower() not in ("", "json"):
+                return None
+            end = next((i for i, line in enumerate(lines) if line.strip() == "```"), None)
+            if end is None:
+                return None
+            data = _DECODER.decode("\n".join(lines[:end]))
+        elif text.startswith("{"):
+            data, _ = _DECODER.raw_decode(text)
+        else:
+            return None
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) and "found" in data else None
+
+
+def parse(text: str, sources: list[dict], kind: str) -> dict:
+    """모델이 낸 글을 검증해 정리한다. 검증을 통과한 항목만 남긴다. 반환 status: found / not_found.
+    여러 조건에 걸리면 아래 순서에서 먼저 걸린 이유 하나만 남긴다."""
+    data = _first_json(text)
+    if data is None:
+        return _drop(NO_JSON)
+    if data["found"] is not True:
+        return _drop(FOUND_NOT_TRUE)
+    if not sources:  # 출처 없는 정보는 쓰지 않는다
+        return _drop(NO_CITATION)
+    sources = _clean_sources(sources)
+    if not sources:
+        return _drop(NO_HTTPS_CITATION)
     wh = data.get("weekly_hours") if isinstance(data.get("weekly_hours"), dict) else {}
     weekly = {d: _hours_value(wh.get(d)) for d in DAYS}
     if all(v is None for v in weekly.values()):
@@ -206,7 +264,7 @@ def parse(text: str, sources: list[dict], kind: str) -> dict:
                 menu.append({"name": it["name"].strip()[:40], "price": price.strip() if price else None})
     closed_note, notes = _text(data.get("closed_note")), _text(data.get("notes"))
     if weekly is None and not menu and not closed_note:
-        return empty
+        return _drop(NO_USABLE_VALUE)
     return {"status": "found", "weekly_hours": weekly, "closed_note": closed_note, "menu": menu, "notes": notes, "sources": sources}
 
 
@@ -230,19 +288,21 @@ def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
         except Exception:
             hit = None
         if hit:
+            if hit.get("status") != "found":
+                _drop(CACHED_MISS)
             return {**base, **hit, "cached": True}
     if not budget.reserve(CALLS_PER_PLACE):  # 검색하지 않은 결과이므로 캐시에 넣지 않는다
-        return {**base, **_not_found(), "cached": False, "search_limited": True}
+        return {**base, **_drop(SEARCH_LIMIT), "cached": False, "search_limited": True}
     try:
         text, sources, calls, searched = _web_search(ref.name, ref.address, kind)
         budget.settle(CALLS_PER_PLACE, calls)
         if calls > CALLS_PER_PLACE:
             logging.getLogger("travel_api").warning("web search used %d tool calls (allowed %d)", calls, CALLS_PER_PLACE)
         if not searched:  # 검색하지 않았거나 실패했다. 출처가 적혀 있어도 확인한 것이 아니므로 쓰지 않고, 다음에 다시 찾도록 캐시하지 않는다
-            return {**base, **_not_found(), "cached": False}
+            return {**base, **_drop(NO_COMPLETED_SEARCH), "cached": False}
         info = parse(text, sources, kind)
     except Exception:  # 키·네트워크·모델 오류. 내부 정보는 노출하지 않는다. 검색이 실행됐을 수 있어 예약은 돌려주지 않는다.
-        return {**base, "status": "error", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": [], "cached": False}
+        return {**base, **_drop(LOOKUP_ERROR), "status": "error", "cached": False}
     info["queried_at"] = now_kst().isoformat(timespec="seconds")
     if _cache_put:
         try:
