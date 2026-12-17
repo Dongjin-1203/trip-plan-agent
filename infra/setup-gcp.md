@@ -129,7 +129,7 @@ gcloud artifacts repositories list --project trip-plan-agent --location asia-nor
 | Cloud Run `MODE`, `MANUAL` | 둘 다 빈칸(`MODE`는 `automatic`일 수도 있음) | `manual`, `0` |
 | Cloud Run `SVC_MIN`, `SVC_MAX`(서비스 전체) | 빈칸, `20` | 둘 다 지워짐 |
 | Cloud Run `REV_MAX`(리비전) | `3` | `3` 그대로라 판단에 쓰지 않음 |
-| 환경변수 | `infra/cloudbuild.backend.yaml`의 값과 같음. `PLACE_INFO_ENABLED`는 없음 | `RATE_LIMIT_PER_DAY`가 `0`, `PLACE_INFO_ENABLED`가 `false` |
+| 환경변수 | `infra/cloudbuild.backend.yaml`의 값과 같음. `PLACE_INFO_ENABLED`는 없음 | `WEB_SEARCH_LIMIT_PER_REQUEST`가 `0`, `SERVICE_RATE_LIMIT_PER_DAY`가 `0` |
 | Cloud SQL | `RUNNABLE ALWAYS db-f1-micro 10` | 두 번째 값이 `NEVER`. `RUNNABLE`은 꺼져도 그대로 |
 
 ## 월 1회 비용 점검
@@ -209,20 +209,21 @@ Monitoring 채널로 바꾼 뒤에는 둘째·셋째 항목 대신 `disableDefau
 
 **1단계. 웹 검색 끄기**
 ```bash
-gcloud run services update travel-api --project trip-plan-agent --region asia-northeast3 --update-env-vars PLACE_INFO_ENABLED=false
+gcloud run services update travel-api --project trip-plan-agent --region asia-northeast3 --update-env-vars WEB_SEARCH_LIMIT_PER_REQUEST=0
 ```
-- 멈추는 것: 관광지 운영시간과 식당 메뉴를 찾는 OpenAI 웹 검색. 대화용 모델 토큰 비용은 계속 나갑니다.
-- 사용자에게: 대화와 계획은 그대로 되고, 운영시간과 메뉴를 확인받지 못합니다.
-- 되돌리기: 원래 없던 이름이면 `--remove-env-vars PLACE_INFO_ENABLED`, 있었으면 적어 둔 값으로 다시 넣습니다.
+- 멈추는 것: 관광지 운영시간과 식당 메뉴를 찾는 새 OpenAI 웹 검색. 저장해 둔 결과는 계속 씁니다. 대화용 모델 토큰 비용은 계속 나갑니다.
+- 사용자에게: 대화와 계획은 그대로 되고, 저장된 결과가 없는 장소는 운영시간과 메뉴를 확인받지 못합니다.
+- 되돌리기: 적어 둔 값(배포 기본값 `12`)으로 다시 넣습니다.
+- 완전히 끄지 않고 줄이려면 `0` 대신 작은 값을 넣습니다. 요청 하나가 새로 하는 검색 수의 상한입니다.
 
 **2단계. 새 질문 모두 막기**
 ```bash
-gcloud run services update travel-api --project trip-plan-agent --region asia-northeast3 --update-env-vars RATE_LIMIT_PER_DAY=0
+gcloud run services update travel-api --project trip-plan-agent --region asia-northeast3 --update-env-vars SERVICE_RATE_LIMIT_PER_DAY=0
 ```
 - 멈추는 것: 새 질문, 다시 시도, 다시 생성, 맛집 폼과 여기서 나가는 OpenAI·카카오 호출. 이미 답변 중인 요청은 끝까지 갈 수 있습니다.
-- 사용자에게: 지난 대화는 보입니다. 질문하면 "요청이 너무 많아요. N초 뒤에 다시 시도해 주세요."가 나오는데, 그 시간이 지나도 되돌릴 때까지 막힙니다.
-- 되돌리기: 적어 둔 값(배포 기본값 `150`)으로 다시 넣습니다.
-- `0` 대신 작은 값을 넣는 것은 상한이 되지 못합니다. 브라우저별 제한이라 쿠키를 지우면 새로 셉니다.
+- 사용자에게: 지난 대화는 보입니다. 질문하면 "오늘 서비스 전체의 이용 횟수가 모두 사용됐어요. 한국 시간 자정 이후에 다시 이용해 주세요."가 나오는데, 자정이 지나도 되돌릴 때까지 막힙니다.
+- 되돌리기: 적어 둔 값(배포 기본값 `200`)으로 다시 넣습니다.
+- 일부만 받으려면 `0` 대신 작은 값을 넣습니다. 모든 사용자를 합친 하루 상한이고 한국 시간 자정에 초기화됩니다. 오늘 이미 그만큼 썼다면 자정까지 모두 막힙니다.
 
 **3단계. OpenAI에서 막기.** OpenAI 콘솔 → 이 서비스의 프로젝트 → **Limits**에서 지금 값을 적어 둔 뒤, 월 지출 한도를 낮추고 **Enforce a hard limit**을 켭니다.
 - 멈추는 것: 한도를 넘은 뒤 그 **프로젝트의 모든 API 요청**(같은 프로젝트를 쓰는 다른 서비스 포함). 적용이 조금 늦어 한도를 약간 넘을 수 있습니다.
@@ -269,14 +270,10 @@ gcloud sql instances patch travel-db --project trip-plan-agent --activation-poli
 **여러 단계를 껐다면 6 → 1 순서로 되돌립니다.** 끝나면 웹에서 질문을 한 번 보내 확인합니다(OpenAI 비용이 조금 듭니다).
 
 **다음 배포가 되돌리는 것.** 배포는 `infra/cloudbuild.*.yaml`의 값으로 덮어씁니다. 오래 유지할 값이면 yaml을 고치는 PR로 남깁니다.
-- `PLACE_INFO_ENABLED=false`: yaml에 없는 이름이라 백엔드 배포 때 사라지고 **웹 검색이 다시 켜집니다.**
-- `RATE_LIMIT_PER_DAY=0`: 백엔드 배포 때 `150`이 되어 **질문이 다시 열립니다.**
+- `WEB_SEARCH_LIMIT_PER_REQUEST=0`: 백엔드 배포 때 `12`가 되어 **웹 검색이 다시 켜집니다.**
+- `SERVICE_RATE_LIMIT_PER_DAY=0`: 백엔드 배포 때 `200`이 되어 **질문이 다시 열립니다.**
 - `--scaling=0`: yaml에 없는 설정입니다. 배포 뒤에도 유지되는지는 **확인하지 못했으니** 상태 조회로 다시 봅니다.
 - Cloud SQL 중지: 배포가 바꾸지 않습니다.
-
-**US-03(PR #4)이 머지·배포된 뒤에는** 아래 두 값도 같은 `--update-env-vars`로 바꿀 수 있습니다. 지금 main에는 없으니, 상태 조회에 이름이 보일 때만 씁니다. 다음 백엔드 배포 때 yaml 값으로 돌아갑니다.
-- `SERVICE_RATE_LIMIT_PER_DAY`(기본 200): 모든 사용자를 합친 하루 상한입니다. 2단계 대신 낮춰 일부만 받을 수 있고, `0`이면 모두 막습니다.
-- `WEB_SEARCH_LIMIT_PER_REQUEST`(기본 12): 요청 하나의 새 웹 검색 상한입니다. 1단계 대신 낮출 수 있고, `0`이면 저장해 둔 결과만 씁니다.
 
 참고한 공식 문서: [예산 알림](https://docs.cloud.google.com/billing/docs/how-to/budgets), [알림 수신자](https://docs.cloud.google.com/billing/docs/how-to/budgets-notification-recipients), [결제 보고서](https://docs.cloud.google.com/billing/docs/how-to/reports), [Cloud Run 중지](https://docs.cloud.google.com/run/docs/managing/services), [Cloud Run 수동 스케일링](https://docs.cloud.google.com/run/docs/configuring/services/manual-scaling), [Cloud SQL 시작·중지](https://docs.cloud.google.com/sql/docs/postgres/start-stop-restart-instance), [OpenAI 사용량 화면](https://help.openai.com/en/articles/10478918), [OpenAI 한도](https://help.openai.com/en/articles/9186755), [OpenAI 요금](https://developers.openai.com/api/docs/pricing)
 
