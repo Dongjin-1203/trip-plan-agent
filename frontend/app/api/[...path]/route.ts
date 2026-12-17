@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { originIp } from "@/lib/clientip";
 import { getIdToken, isLocalBackend } from "@/lib/idtoken";
 
 // 브라우저 → (여기: BFF) → 비공개 백엔드. SSE는 body 스트림을 그대로 넘긴다.
@@ -14,14 +15,6 @@ function json(status: number, detail: string, extra: HeadersInit = {}) {
     status,
     headers: { "content-type": "application/json; charset=utf-8", ...extra },
   });
-}
-
-function clientIp(req: NextRequest): string | null {
-  // Cloud Run은 실제 접속자 IP를 X-Forwarded-For 목록의 "맨 끝"에 붙인다. 앞쪽 값은 접속자가 임의로 보낼 수 있어서
-  // 첫 번째 값을 쓰면 IP별 요청 제한을 속일 수 있다.
-  const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",").pop()?.trim() || null;
-  return req.headers.get("x-real-ip");
 }
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
@@ -42,7 +35,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     if (v) headers.set(k, v);
   }
   headers.set("X-Client-Id", cid);
-  const ip = clientIp(req);
+  const ip = originIp(req.headers.get("x-forwarded-for")); // 확인할 수 없으면 보내지 않는다(백엔드가 합쳐서 센다)
   if (ip) headers.set("X-Client-Ip", ip);
 
   if (!isLocalBackend(backend)) {
