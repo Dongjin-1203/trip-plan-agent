@@ -6,8 +6,9 @@ from pathlib import Path
 # api 모듈을 불러오기 전에 테스트용 설정을 정한다(실제 키·DB·트레이싱을 쓰지 않는다).
 _TMP = tempfile.mkdtemp(prefix="travel_api_test_")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TMP, 'test.db').as_posix()}"
-os.environ["LANGSMITH_TRACING"] = "false"
-os.environ.pop("LANGSMITH_API_KEY", None)
+# 추적 키를 지워 Langfuse로 아무것도 보내지 않는다. 추적 테스트는 tracekit의 로컬 수집기로만 켠다.
+for _name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL", "LANGFUSE_HOST", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY"):
+    os.environ.pop(_name, None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import json  # noqa: E402

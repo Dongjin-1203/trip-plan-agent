@@ -29,16 +29,9 @@ def missing_setting_message(name: str) -> str:
     return f"{name} 설정을 찾지 못했어요. 로컬은 .env 파일에, Cloud Run은 환경변수나 Secret Manager에 {name}을(를) 설정해 주세요."
 
 
-# LangSmith 트레이싱: API 키가 있으면 기본으로 켜고, .env에 LANGSMITH_TRACING=false를 적으면 끈다.
-# langsmith는 이 환경변수를 처음 쓰는 시점에 읽으므로, 모델을 부르기 전인 여기서 정해 둔다.
-if os.getenv("LANGSMITH_API_KEY", "").strip():
-    os.environ.setdefault("LANGSMITH_TRACING", "true")
-    os.environ.setdefault("LANGSMITH_PROJECT", "travel-chatbot")
-
-
-def tracing_on() -> bool:
-    """LangSmith 트레이싱이 켜져 있는지(키가 있고 꺼져 있지 않은지)."""
-    return os.getenv("LANGSMITH_TRACING", "").strip().lower() in ("true", "1", "yes") and bool(os.getenv("LANGSMITH_API_KEY", "").strip())
+# 추적은 Langfuse로 한다(tracing.py). LangSmith로는 보내지 않는다: 환경에 예전 키가 남아 있어도 langchain·langsmith의 자동 추적을 끈다.
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 
 DEFAULT_MODEL = "gpt-4o-mini"

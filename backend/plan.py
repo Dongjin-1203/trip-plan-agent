@@ -2,8 +2,6 @@
 계획 문장은 코드가 조립한다. 조회한 사실(장소)과 제안(순서·시간대·준비물)을 구분하고,
 조회하지 않은 정보는 넣지 않는다."""
 
-from langsmith import traceable
-
 MAX_PLACES = 4
 TIME_SLOTS = ["오전", "점심 무렵", "오후", "늦은 오후"]  # 제안일 뿐 조회한 사실이 아니다.
 
@@ -130,13 +128,6 @@ def facts_to_results(facts: dict) -> tuple[dict, dict, dict]:
     return cond, a, b
 
 
-def _draft_inputs(inputs: dict) -> dict:
-    """트레이스에는 누적한 조회 사실 전체 대신 요약만 남긴다."""
-    facts = inputs.get("facts") or {}
-    return {"region": (facts.get("places") or {}).get("region"), "weather_date": (facts.get("weather") or {}).get("date")}
-
-
-@traceable(name="build_draft", run_type="chain", process_inputs=_draft_inputs)
 def draft_from_facts(facts: dict) -> dict:
     """검사를 통과한 결과만 근거로 초안을 만든다. 반환: {text, warnings, checks, places}."""
     cond, a, b = facts_to_results(facts)

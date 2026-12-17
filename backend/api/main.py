@@ -13,6 +13,7 @@ from starlette.background import BackgroundTask
 
 import config
 import place_info
+import tracing
 from api import infocache, ratelimit, settings, store
 from api.db import SessionLocal, init_db
 from api.schemas import ChatRequest
@@ -148,17 +149,8 @@ def _sse(event: str, data: dict) -> str:
 
 
 def flush_traces() -> None:
-    """LangSmith는 트레이스를 백그라운드로 보낸다. Cloud Run은 응답이 끝나면 CPU를 줄이므로 응답 직후 전송을 마친다."""
-    if not config.tracing_on():
-        return
-    try:
-        from langchain_core.tracers.langchain import wait_for_all_tracers
-        from langsmith.run_trees import get_cached_client
-
-        wait_for_all_tracers()
-        get_cached_client().flush()
-    except Exception:
-        logger.warning("langsmith flush failed")
+    """응답 직후 쌓인 trace를 보낸다. Cloud Run은 응답이 끝나면 CPU를 줄이므로 여기서 보내되, 기다림에는 상한을 둔다."""
+    tracing.flush()
 
 
 def _chat_stream(session_id: str, client_id: str, question: str, food_request: dict | None, retry: bool, regenerate: bool = False):
@@ -177,15 +169,13 @@ def _chat_stream(session_id: str, client_id: str, question: str, food_request: d
         last_ai = next((m for m in reversed(messages) if m["role"] == "assistant" and not m.get("error")), None)
         facts = (last_ai or {}).get("facts", {})
         offer_pending = last_ai.get("offer") if last_ai and messages[-1] is last_ai else False
-        extra = {
-            "metadata": {"thread_id": session.id, "app": "travel-chatbot"},
-            "tags": ["web", "food_form" if food_request else "chat"],
-        }
+        # 추적에는 대화 ID만 넘긴다. 사용자 격리용 client id와 IP는 넘기지 않는다.
+        trace = {"session_id": session.id, "tags": ["web", "food_form" if food_request else "chat"]}
 
         result: dict = {}
         error = None
         try:
-            for ev in ask_events(question, history, facts, offer_pending, food_request, langsmith_extra=extra):
+            for ev in ask_events(question, history, facts, offer_pending, food_request, trace=trace):
                 if ev["type"] == "status":
                     yield _sse("status", {"label": ev["label"], "line": ev["line"]})
                 elif ev["type"] == "token":
@@ -235,6 +225,9 @@ def _limit_response(check) -> JSONResponse | None:
 
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client_id)):
+    # 추적에 넘기지 않는 값이지만, 질문 글 등에 섞여 나가지 않도록 가리기 목록에 올린다(추적이 꺼져 있으면 하지 않는다).
+    for value in (client_id, client_ip(request), daily_ip(request)):
+        tracing.register_sensitive(value)
     with SessionLocal() as db:
         if blocked := _limit_response(lambda: ratelimit.check(db, client_id, client_ip(request))):
             return blocked

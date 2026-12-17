@@ -14,6 +14,8 @@ substitutions:
   _IP_RATE_PER_DAY: "40"       # IP별 하루 요청 상한, 한국 시간 자정 초기화
   _SERVICE_RATE_PER_DAY: "200" # 서비스 전체(모든 사용자 합산) 하루 요청 상한, 한국 시간 자정 초기화
   _WEB_SEARCH_PER_REQUEST: "12" # 요청 하나가 새로 실행하는 웹 검색 도구 호출 상한(캐시 제외)
+  _LANGFUSE_BASE_URL: https://jp.cloud.langfuse.com  # 추적 서버 주소. 직접 설치로 옮기면 이 값만 바꾼다
+  _LANGFUSE_TRACING: "on"      # off로 바꾸면 키가 있어도 추적 없이 배포한다
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -45,10 +47,32 @@ steps:
         # 셸 변수는 Cloud Build 치환과 겹치지 않게 $$ 로 쓴다.
         SECRETS="OPENAI_API_KEY=OPENAI_API_KEY:latest,KAKAO_REST_API_KEY=KAKAO_REST_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest"
         ENVS="TRUST_CLIENT_IP_HEADER=true,RATE_LIMIT_PER_MINUTE=${_RATE_PER_MINUTE},RATE_LIMIT_PER_DAY=${_RATE_PER_DAY},IP_RATE_LIMIT_PER_MINUTE=${_IP_RATE_PER_MINUTE},IP_RATE_LIMIT_PER_DAY=${_IP_RATE_PER_DAY},SERVICE_RATE_LIMIT_PER_DAY=${_SERVICE_RATE_PER_DAY},WEB_SEARCH_LIMIT_PER_REQUEST=${_WEB_SEARCH_PER_REQUEST}"
-        # LangSmith 키 값이 시크릿에 있을 때만 트레이싱을 켠다
-        if gcloud secrets versions list LANGSMITH_API_KEY --limit 1 --format='value(name)' 2>/dev/null | grep -q .; then
-          SECRETS="$$SECRETS,LANGSMITH_API_KEY=LANGSMITH_API_KEY:latest"
-          ENVS="$$ENVS,LANGSMITH_PROJECT=travel-chatbot"
+        # 배포한 코드 버전(커밋 SHA). 추적의 release·version에 남는다. 트리거가 아닌 수동 빌드는 COMMIT_SHA가 비어 빌드 ID를 쓴다.
+        APP_VERSION="$COMMIT_SHA"
+        [ -n "$$APP_VERSION" ] || APP_VERSION="build-$BUILD_ID"
+        ENVS="$$ENVS,APP_VERSION=$$APP_VERSION"
+        # Langfuse 추적: 두 키 시크릿 모두 최신 버전이 사용 가능하고 백엔드 계정이 읽을 수 있을 때만 켠다.
+        # 하나라도 아니면 추적 없이 배포한다(배포는 실패하지 않는다). 값은 읽지 않고 상태와 권한만 확인한다.
+        API_MEMBER="serviceAccount:${_API_SA}@$PROJECT_ID.iam.gserviceaccount.com"
+        enabled_latest() { [ "$$(gcloud secrets versions describe latest --secret "$$1" --format='value(state)' 2>/dev/null || true)" = ENABLED ]; }
+        readable() {
+          [ -n "$$(gcloud secrets get-iam-policy "$$1" --flatten='bindings[].members' --filter='bindings.role=roles/secretmanager.secretAccessor' \
+                --format='value(bindings.members)' 2>/dev/null | grep -Fx "$$API_MEMBER" || true)" ]
+        }
+        LANGFUSE=on
+        [ "${_LANGFUSE_TRACING}" = on ] || { echo "Langfuse: _LANGFUSE_TRACING=${_LANGFUSE_TRACING}라 추적 없이 배포합니다."; LANGFUSE=off; }
+        for s in LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
+          [ "$$LANGFUSE" = on ] || break
+          if ! enabled_latest "$$s"; then
+            echo "Langfuse: $$s 시크릿에 사용 가능한 값이 없어 추적 없이 배포합니다."; LANGFUSE=off
+          elif ! readable "$$s"; then
+            echo "Langfuse: ${_API_SA}에 $$s 읽기 권한이 없어 추적 없이 배포합니다."; LANGFUSE=off
+          fi
+        done
+        if [ "$$LANGFUSE" = on ]; then
+          SECRETS="$$SECRETS,LANGFUSE_PUBLIC_KEY=LANGFUSE_PUBLIC_KEY:latest,LANGFUSE_SECRET_KEY=LANGFUSE_SECRET_KEY:latest"
+          ENVS="$$ENVS,LANGFUSE_BASE_URL=${_LANGFUSE_BASE_URL},LANGFUSE_TRACING_ENVIRONMENT=production"
+          echo "Langfuse: 추적을 켜고 배포합니다(${_LANGFUSE_BASE_URL})."
         fi
         gcloud run deploy ${_SERVICE} \
           --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID \
