@@ -227,6 +227,46 @@ def test_first_json_is_read_with_text_around_it(before, after):
     assert info["status"] == "found" and info["weekly_hours"]["tue"] == "09:00-18:00"
 
 
+OK = '{"found": true, "weekly_hours": {"mon": "09:00-18:00"}}'
+INNER = '{"found": true, "weekly_hours": {"mon": "24h"}}'
+
+
+@pytest.mark.parametrize("before", [
+    f'{{"example": {INNER}}}\n',
+    f'[{INNER}]\n',
+    f'{{"examples": [{INNER}]}}\n',
+    f'{{예시 {INNER}}}\n',
+    f'{{"example": {INNER},}}\n',
+    '{"note": "닫는 } 괄호와 \\" 따옴표 {"}\n',
+    '[안내](https://example.com/a) "인용" {장소}\n',
+], ids=["nested", "array", "array-in-object", "nested-in-text-braces", "nested-in-broken-json", "braces-in-string", "link-and-quotes"])
+def test_top_level_result_is_read_after_other_brackets(before):
+    info = place_info.parse(before + OK, SRC, "attraction")
+    assert info["status"] == "found" and info["weekly_hours"]["mon"] == "09:00-18:00"
+
+
+def test_braces_and_quotes_inside_result_strings_are_kept():
+    data = {**GOOD, "closed_note": '매주 월요일 } 휴무 "정기" {', "notes": "역슬래시 \\"}
+    info = place_info.parse(reply(data), SRC, "attraction")
+    assert info["closed_note"] == data["closed_note"] and info["notes"] == data["notes"]
+
+
+@pytest.mark.parametrize("text", [
+    f'{{"example": {INNER}}}',
+    f'{{"example": {INNER}',
+    f'{{"example": {INNER}\n{OK}',
+    f'[{INNER}]',
+    f'[{INNER}',
+    f'{{"examples": [{INNER}]',
+    f'{{"example": ]{INNER}}}',
+    f'{{"note": "닫히지 않은 글, "example": {INNER}}}',
+    "[" * 5000 + INNER + "]" * 5000,
+], ids=["nested-only", "cut-outer", "cut-outer-then-result", "array-only", "cut-array", "cut-array-in-object", "mismatched", "unclosed-string", "too-deep"])
+def test_nested_result_is_never_used(caplog, text):
+    assert place_info.parse(text, SRC, "attraction") == place_info._not_found()
+    assert drops(caplog) == ["no_json"]
+
+
 @pytest.mark.parametrize("text, sources, reason", [
     ("", SRC, "no_json"),
     ("확인하지 못했습니다.", SRC, "no_json"),

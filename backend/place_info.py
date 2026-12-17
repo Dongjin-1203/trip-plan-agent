@@ -203,15 +203,33 @@ def _drop(reason: str) -> dict:
 
 
 def _first_json(text: str) -> dict | None:
-    """글에서 "found"가 있는 첫 JSON 객체를 읽는다. 앞뒤에 글, 코드 블록, 다른 중괄호가 있어도 된다."""
-    decoder = json.JSONDecoder()
-    for m in re.finditer(r"\{", text or ""):
-        try:
-            data, _ = decoder.raw_decode(text, m.start())
-        except ValueError:
-            continue
-        if "found" in data:
-            return data
+    """글의 맨 바깥에 있는 객체 중 "found"가 있는 첫 JSON 객체를 읽는다. 앞뒤에 글, 코드 블록, 다른 괄호가 있어도 된다.
+    객체나 배열 안에 든 객체는 결과로 보지 않는다. 괄호가 닫히지 않거나 짝이 틀리면 바깥을 알 수 없으므로 그 뒤는 읽지 않는다."""
+    start, closers, quoted, escaped = 0, [], False, False
+    for i, c in enumerate(text or ""):
+        if quoted:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = bool(closers)  # 괄호 밖 글의 따옴표는 무시한다
+        elif c in "{[":
+            if not closers:
+                start = i
+            closers.append("}" if c == "{" else "]")
+        elif c in "}]" and closers:
+            if c != closers.pop():
+                return None
+            if not closers:
+                try:
+                    data = json.loads(text[start:i + 1])
+                except (ValueError, RecursionError):  # JSON이 아닌 괄호 글
+                    continue
+                if isinstance(data, dict) and "found" in data:
+                    return data
     return None
 
 
