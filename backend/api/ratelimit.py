@@ -44,7 +44,7 @@ def check(db: Session, client_id: str, ip: str) -> None:
     ]
     for key, window_seconds, limit in rules:
         count, retry_after = _hit(db, key, window_seconds)
-        if count >= limit:
+        if count > limit:
             raise RateLimited(retry_after)
     if random.random() < 0.02:  # 가끔 만료된 카운터를 정리한다
         db.execute(delete(RateCounter).where(RateCounter.expires_at < utcnow()))
