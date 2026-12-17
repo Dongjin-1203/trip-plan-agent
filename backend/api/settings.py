@@ -1,7 +1,7 @@
 """API 서버 설정. 모두 환경변수로 바꿀 수 있고, 로컬은 backend/.env, Cloud Run은 환경변수·Secret Manager로 넣는다."""
 import os
 
-import config  # noqa: F401  (.env를 먼저 불러온다)
+import config  # .env를 먼저 불러온다
 
 
 def _int(name: str, default: int) -> int:
@@ -22,6 +22,9 @@ ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://local
 RATE_LIMIT_PER_MINUTE = _int("RATE_LIMIT_PER_MINUTE", 8)
 RATE_LIMIT_PER_DAY = _int("RATE_LIMIT_PER_DAY", 150)
 IP_RATE_LIMIT_PER_MINUTE = _int("IP_RATE_LIMIT_PER_MINUTE", 30)
+
+# 서비스 전체(모든 사용자 합산) 하루 요청 상한. 한국 시간 자정에 초기화된다. 0이면 모든 채팅 요청을 막는다.
+SERVICE_RATE_LIMIT_PER_DAY = config.get_limit("SERVICE_RATE_LIMIT_PER_DAY", 200)
 
 # 웹 서버(BFF)가 전달한 실제 접속자 IP 헤더(X-Client-Ip)를 믿을지. 백엔드를 비공개로 잠그고 웹 서버만 호출할 때만 켠다.
 TRUST_CLIENT_IP_HEADER = os.getenv("TRUST_CLIENT_IP_HEADER", "").strip().lower() in ("1", "true", "yes")

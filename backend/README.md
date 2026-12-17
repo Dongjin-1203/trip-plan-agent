@@ -39,8 +39,12 @@ cp .env.example .env                                   # 키를 채운다
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | 트레이싱(선택). 키가 있으면 자동으로 켜지고 `LANGSMITH_TRACING=false`로 끔 |
 | `DATABASE_URL` | 운영: `postgresql+psycopg://사용자:비밀번호@/DB?host=/cloudsql/프로젝트:리전:인스턴스` |
 | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `IP_RATE_LIMIT_PER_MINUTE` | 요청 제한 |
+| `SERVICE_RATE_LIMIT_PER_DAY` | 서비스 전체(모든 사용자 합산) 하루 요청 상한. 기본 200, 한국 시간 자정 초기화. `0`이면 모두 막음 |
+| `WEB_SEARCH_LIMIT_PER_REQUEST` | 요청 하나가 새로 실행하는 웹 검색(장소 정보) 상한. 기본 12, 캐시로 답한 것은 제외. `0`이면 캐시만 사용 |
 | `PLACE_INFO_ENABLED`, `WEB_SEARCH_MODEL` | 장소 정보(웹검색) 기능. 기본 켜짐, `false`로 끔. 모델은 기본으로 `OPENAI_MODEL`을 쓰고 웹검색 도구를 지원하는 모델이어야 함 |
 | `TRUST_CLIENT_IP_HEADER` | 웹 서버(BFF)가 보낸 `X-Client-Ip`를 믿을지. 백엔드가 비공개일 때만 `true` |
+
+두 상한은 값이 비었거나 0 이상의 정수가 아니면 기본값을 씁니다. DB 오류로 요청 수를 셀 수 없으면 요청을 막고 503을 돌려줍니다.
 
 ## 참고
 - Windows에서 새로 설치한 네이티브 확장(`.pyd`)이 "애플리케이션 제어 정책"에 막히는 환경이 있어, SQLAlchemy는 확장이 선택 사항인 `2.0.x`로 고정했습니다(`requirements.txt`). 컨테이너(Linux)에서는 영향이 없습니다.

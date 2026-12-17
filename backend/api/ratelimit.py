@@ -1,4 +1,5 @@
 """DB 기반 요청 횟수 제한. 카운터가 DB에 있어서 Cloud Run 인스턴스가 여러 개여도 함께 센다."""
+import math
 import random
 import time
 from datetime import timedelta
@@ -9,6 +10,10 @@ from sqlalchemy.orm import Session
 
 from api import settings
 from api.db import RateCounter, utcnow
+
+
+DAY = 86400
+KST_OFFSET = 9 * 3600  # 한국 시간은 UTC+9이고 서머타임이 없다
 
 
 class RateLimited(Exception):
@@ -49,3 +54,26 @@ def check(db: Session, client_id: str, ip: str) -> None:
     if random.random() < 0.02:  # 가끔 만료된 카운터를 정리한다
         db.execute(delete(RateCounter).where(RateCounter.expires_at < utcnow()))
         db.commit()
+
+
+def check_service(db: Session) -> None:
+    """서비스 전체 하루 상한(한국 시간 자정 초기화). 남은 횟수가 있을 때만 1을 더하고, 없으면 RateLimited.
+    확인과 증가를 SQL 한 문장으로 처리하므로 여러 인스턴스가 동시에 요청해도 상한을 넘겨 통과시키지 않는다."""
+    limit = settings.SERVICE_RATE_LIMIT_PER_DAY
+    now = time.time() + KST_OFFSET
+    day = int(now // DAY)
+    retry_after = max(1, math.ceil((day + 1) * DAY - now))
+    if limit <= 0:
+        raise RateLimited(retry_after)
+    insert = postgresql.insert if db.get_bind().dialect.name == "postgresql" else sqlite.insert
+    count = RateCounter.__table__.c.count
+    stmt = (
+        insert(RateCounter)
+        .values(key=f"service:kst-day:{day}", count=1, expires_at=utcnow() + timedelta(seconds=retry_after + 60))
+        .on_conflict_do_update(index_elements=["key"], set_={"count": count + 1}, where=count < limit)
+        .returning(count)
+    )
+    allowed = db.execute(stmt).scalar_one_or_none() is not None  # 상한에 닿으면 행을 바꾸지 않아 결과가 없다
+    db.commit()
+    if not allowed:
+        raise RateLimited(retry_after)

@@ -5,11 +5,15 @@
 - 출처 URL(검색이 실제로 인용한 주소)이 하나도 없으면 그 장소의 정보는 버린다.
 - 요일별 시간은 정해진 형식(HH:MM-HH:MM, closed)만 받는다. 날짜별 운영 여부는 이 값으로 코드가 계산한다.
 - 공휴일·임시 휴업은 알 수 없으므로 화면과 답변에서 '방문 전 확인'을 붙인다.
-검색은 장소마다 한 번이라 비용이 들어서 결과를 캐시한다(set_cache로 DB 캐시를 연결한다)."""
+검색은 장소마다 한 번이라 비용이 들어서 결과를 캐시하고(set_cache로 DB 캐시를 연결한다),
+요청 하나가 새로 실행하는 검색 수를 SearchBudget으로 제한한다(캐시로 답한 것은 세지 않는다)."""
 import hashlib
 import json
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, timedelta
 
 from langchain_core.tools import tool
@@ -17,7 +21,7 @@ from langsmith import traceable
 from openai import OpenAI
 from pydantic import BaseModel
 
-from config import get_api_key, get_model_name, get_setting
+from config import get_api_key, get_limit, get_model_name, get_setting
 from weather import now_kst, resolve_future, weekday_name
 
 SOURCE = "웹 검색(OpenAI web_search)"
@@ -26,6 +30,7 @@ MAX_DATES = 7
 MAX_MENU = 5
 MAX_SOURCES = 3
 CACHE_DAYS = 7
+DEFAULT_SEARCH_LIMIT = 12  # 요청 하나의 새 웹 검색 상한. WEB_SEARCH_LIMIT_PER_REQUEST로 바꾼다
 SEARCH_TIMEOUT = 45
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KO = dict(zip(DAYS, "월화수목금토일"))
@@ -40,6 +45,35 @@ _cache_put = None
 def set_cache(get, put) -> None:
     global _cache_get, _cache_put
     _cache_get, _cache_put = get, put
+
+
+class SearchBudget:
+    """요청 하나가 새로 실행할 수 있는 웹 검색 수. 병렬로 도는 검색이 함께 쓰므로 잠그고 센다."""
+
+    def __init__(self):
+        self._left = get_limit("WEB_SEARCH_LIMIT_PER_REQUEST", DEFAULT_SEARCH_LIMIT)
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        """검색 한 건을 쓴다. 남은 것이 없으면 False."""
+        with self._lock:
+            if self._left <= 0:
+                return False
+            self._left -= 1
+            return True
+
+
+_budget: ContextVar[SearchBudget | None] = ContextVar("web_search_budget", default=None)
+
+
+@contextmanager
+def use_budget(budget: SearchBudget | None):
+    """이 블록 안의 조회가 budget을 함께 쓴다. 도구 인자는 모델이 채우므로 인자로 받지 않는다."""
+    token = _budget.set(budget)
+    try:
+        yield
+    finally:
+        _budget.reset(token)
 
 
 class PlaceRef(BaseModel):
@@ -128,6 +162,10 @@ def _text(v, limit: int = 120) -> str | None:
     return v.strip()[:limit] if isinstance(v, str) and v.strip() else None
 
 
+def _not_found() -> dict:
+    return {"status": "not_found", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": []}
+
+
 def parse(text: str, sources: list[dict], kind: str) -> dict:
     """모델이 낸 글을 검증해 정리한다. 검증을 통과한 항목만 남긴다. 반환 status: found / not_found."""
     sources = _clean_sources(sources)
@@ -136,7 +174,7 @@ def parse(text: str, sources: list[dict], kind: str) -> dict:
         data = json.loads(m.group(0)) if m else None
     except ValueError:
         data = None
-    empty = {"status": "not_found", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": []}
+    empty = _not_found()
     if not isinstance(data, dict) or data.get("found") is not True or not sources:
         return empty  # 출처 없는 정보는 쓰지 않는다
     wh = data.get("weekly_hours") if isinstance(data.get("weekly_hours"), dict) else {}
@@ -166,7 +204,7 @@ def _key(name: str, address: str, kind: str) -> str:
     return hashlib.sha1(f"{kind}|{name.strip()}|{address.strip()}".encode()).hexdigest()
 
 
-def _one(ref: PlaceRef, kind: str) -> dict:
+def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
     base = {"name": ref.name, "address": ref.address, "kind": kind}
     key = _key(ref.name, ref.address, kind)
     if _cache_get:
@@ -176,6 +214,8 @@ def _one(ref: PlaceRef, kind: str) -> dict:
             hit = None
         if hit:
             return {**base, **hit, "cached": True}
+    if not budget.take():  # 검색하지 않은 결과이므로 캐시에 넣지 않는다
+        return {**base, **_not_found(), "cached": False, "search_limited": True}
     try:
         text, sources = _web_search(ref.name, ref.address, kind)
         info = parse(text, sources, kind)
@@ -202,8 +242,9 @@ def lookup_places_info(places: list[dict], kind: str = "attraction", dates: list
         d, _ = resolve_future(text)
         if d is not None and d not in days:
             days.append(d)
+    budget = _budget.get() or SearchBudget()  # 작업 스레드에는 문맥이 이어지지 않아 여기서 꺼내 넘긴다
     with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(lambda r: _one(r, kind), refs))
+        results = list(pool.map(lambda r: _one(r, kind, budget), refs))
     for r in results:
         if r["status"] == "found" and days:
             r["by_date"] = {f"{d.isoformat()}({weekday_name(d)})": day_state(r, d) for d in days}
