@@ -109,15 +109,15 @@ def _grounded(answer: str, logs: list[dict]) -> bool:
 
 
 def build_trace(logs: list[dict], model_calls: int, answer: str, limit_hit: bool = False,
-                tool_limit: int = MAX_TOOL_CALLS, model_limit: int = MAX_MODEL_CALLS) -> dict:
-    """한 번의 에이전트 실행을 '도구 호출 → 반환 → 다음 호출 또는 답변' 순서로 기록한다."""
+                tool_limit: int = MAX_TOOL_CALLS, model_limit: int = MAX_MODEL_CALLS, reason: str | None = None) -> dict:
+    """한 번의 에이전트 실행을 '도구 호출 → 반환 → 다음 호출 또는 답변' 순서로 기록한다. reason: 코드가 답을 정한 경우의 종료 이유(END_LABELS 키)."""
     steps = []
     prev = None  # 장소 검색 단계끼리만 재검색 여부를 비교한다.
     for i, log in enumerate(logs, 1):
         steps.append({**log, "step": i, "note": _step_note(prev, log)})
         if log["tool"] == "search_places":
             prev = log
-    reason = _end_reason(logs, limit_hit)
+    reason = reason or _end_reason(logs, limit_hit)
     return {
         "steps": steps,
         "tool_calls": len(logs),

@@ -1,7 +1,8 @@
 """여행 계획 수립 흐름. 대화로 모은 조건을 facts["trip"]에 누적하고, 빠진 항목 판단·검증·요약을 코드로 한다(모델 호출 없음).
 
 단계(trip["stage"]): intake(수집 중) → confirm(요약을 보여 주고 동의 대기) → compose(동의함, 조회 후 작성 중) → done(작성함).
-조건이 바뀌면 다시 intake로 돌아가 동의를 새로 받는다."""
+조건이 바뀌면 다시 intake로 돌아가 동의를 새로 받는다.
+trip["reset"]: 지원 범위를 좁히기 전에 저장된 대화라 조건을 다시 받아야 할 때의 안내 문구 목록. 조건이 다시 모이면 지운다."""
 from datetime import date, timedelta
 
 from langchain_core.tools import tool
@@ -18,10 +19,26 @@ REQUIRED = {  # 필드 → 사용자에게 물을 때 쓰는 이름
 }
 OPTIONAL = {"children": "아동 인원", "budget": "예산", "style": "여행 취향"}
 
-# 지원 범위를 넘은 값을 거절할 때 사용자에게 그대로 보여 주는 문구.
+# 조건을 받지 못했을 때 사용자에게 그대로 보여 주는 문구.
 NIGHTS_LIMIT = f"여행 기간은 {TRIP_RANGE}까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요."
 PEOPLE_LIMIT = f"인원은 성인과 아동을 합쳐 최대 {MAX_TRAVELERS}명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요."
-LIMIT_ERRORS = (NIGHTS_LIMIT, PEOPLE_LIMIT)
+NIGHTS_INVALID = "몇 박인지 숫자로 다시 알려 주세요. 당일치기는 0박이에요."
+ADULTS_INVALID = f"성인은 {MIN_ADULTS}명 이상이어야 해요. 성인 인원을 다시 알려 주세요."
+CHILDREN_INVALID = "아동 인원은 0명 이상의 숫자로 다시 알려 주세요."
+DATE_PAST = "출발일이 오늘보다 앞서요. 날짜를 다시 확인해 주세요."
+DATE_UNREADABLE = "출발일을 이해하지 못했어요. '10월 24일'처럼 다시 알려 주세요."
+STAY_UNCLEAR = "숙소 조회가 필요한지 다시 알려 주세요."
+RESET_NOTICE = "예전에 저장한 여행 조건이 지금의 지원 범위를 넘어서, 이 계획은 이어서 작성하거나 고칠 수 없어요."
+
+PEOPLE = ("adults", "children")
+# 거절 문구 → 사용자가 다음 입력에서 고칠 때까지 저장하지 않는 항목. 모델이 같은 턴에 값을 바꿔 다시 저장하는 것을 막는다.
+REFUSED_FIELDS = {
+    NIGHTS_LIMIT: ("nights",), NIGHTS_INVALID: ("nights",),
+    PEOPLE_LIMIT: PEOPLE, ADULTS_INVALID: PEOPLE, CHILDREN_INVALID: PEOPLE,
+    DATE_PAST: ("start_date",),
+}
+# 값이 아니라 표기가 문제라 모델이 같은 턴에 고쳐 다시 저장해도 되는 오류.
+RETRYABLE = {DATE_UNREADABLE: "start_date", STAY_UNCLEAR: "need_stay"}
 
 PLAN_OFFER_TEXT = "이 조건으로 **여행 계획을 작성**할까요? 바꿀 내용이 있으면 말씀해 주세요."
 
@@ -87,21 +104,21 @@ def _clean(args: dict) -> tuple[dict, list[str], list[str]]:
     text("destination", "목적지", 40)
     text("budget", "예산", 60)
     text("style", "취향", 80)
-    number("nights", 0, "몇 박인지 숫자로 알려 주세요. 당일치기는 0박이에요.", MAX_TRIP_NIGHTS, NIGHTS_LIMIT)
-    number("adults", MIN_ADULTS, f"성인은 {MIN_ADULTS}명 이상이어야 해요. 성인 인원을 다시 알려 주세요.")  # 합산 상한은 update에서 본다
-    number("children", 0, "아동 인원은 0명 이상의 숫자로 알려 주세요.")
+    number("nights", 0, NIGHTS_INVALID, MAX_TRIP_NIGHTS, NIGHTS_LIMIT)
+    number("adults", MIN_ADULTS, ADULTS_INVALID)  # 합산 상한은 update에서 본다
+    number("children", 0, CHILDREN_INVALID)
     if args.get("need_stay") is not None:
         if isinstance(args["need_stay"], bool):
             out["need_stay"] = args["need_stay"]
         else:
-            errors.append("숙소 조회가 필요한지 다시 알려 주세요.")
+            errors.append(STAY_UNCLEAR)
     if args.get("start_date") is not None:
         raw = str(args["start_date"]).strip()
         d, adjusted = resolve_future(raw)
         if d is None:
-            errors.append("출발일을 이해하지 못했어요. '10월 24일'처럼 다시 알려 주세요.")
+            errors.append(DATE_UNREADABLE)
         elif d < now_kst().date():
-            errors.append("출발일이 오늘보다 앞서요. 날짜를 다시 확인해 주세요.")
+            errors.append(DATE_PAST)
         else:
             out["start_date"] = d.isoformat()
             if adjusted:
@@ -114,8 +131,9 @@ def _too_many(trip: dict) -> bool:
     return trip.get("adults", MIN_ADULTS) + trip.get("children", 0) > MAX_TRAVELERS
 
 
-def drop_unsupported(trip: dict) -> tuple[dict, list[str]]:
-    """지원 범위를 넘는 저장값을 지운 조건과 거절 문구를 돌려준다. 범위를 좁히기 전에 저장된 대화를 위한 처리다."""
+def reopen_unsupported(trip: dict) -> tuple[dict, list[str]]:
+    """범위를 좁히기 전에 저장된 조건이 지원 범위를 넘으면 그 값을 지우고 조건 수집(intake)으로 되돌린다.
+    반환: (조건, 이번에 지운 이유 문구). 범위 안이면 그대로 돌려준다."""
     trip, errors = dict(trip), []
     if trip.get("nights", 0) > MAX_TRIP_NIGHTS:
         del trip["nights"]
@@ -124,28 +142,37 @@ def drop_unsupported(trip: dict) -> tuple[dict, list[str]]:
         trip.pop("adults", None)
         trip.pop("children", None)
         errors.append(PEOPLE_LIMIT)
+    if errors:
+        trip.update(stage="intake", reset=errors)
     return trip, errors
+
+
+def restore(trip: dict, start: dict, fields) -> dict:
+    """거절된 항목을 이번 턴이 시작할 때의 값으로 되돌린다. 나눠 저장한 인원의 일부만 남지 않게 한다."""
+    return {**{k: v for k, v in trip.items() if k not in fields}, **{k: start[k] for k in fields if k in start}}
 
 
 def update(trip: dict | None, args: dict) -> tuple[dict, list[str], list[str]]:
     """저장된 조건에 새로 들은 항목을 합친다. 값이 바뀌면 단계를 intake로 되돌려 동의를 다시 받게 한다.
     지원 범위를 넘는 값은 줄여서 저장하지 않고 오류로 거절하며, 이전 값은 그대로 둔다."""
     before = dict(trip or {})
-    stage = before.pop("stage", None)
+    stage, reset = before.pop("stage", None), before.pop("reset", None)
     fields, errors, notes = _clean(args)
-    kept, _ = drop_unsupported(before)
-    if _too_many({**kept, **fields}):  # 인원을 여러 번에 나눠 말해도 합계로 판단한다.
+    if _too_many({**before, **fields}):  # 인원을 여러 번에 나눠 말해도 합계로 판단한다.
         fields.pop("adults", None)
         fields.pop("children", None)
         errors.append(PEOPLE_LIMIT)
-    merged = {**kept, **fields}
+    merged = {**before, **fields}
     if merged.get("nights") == 0 and merged.pop("need_stay", None):
         # 당일치기에는 숙소 여부를 저장하지 않는다. 나중에 1박 이상으로 바꾸면 다시 묻게 된다.
         notes.append("당일치기라 숙소는 조회하지 않는다. 숙박을 원하면 몇 박인지 알려 달라고 안내한다.")
     # 동의 대기 중에 거절이 생겨도 다시 요약해 동의를 받는다(직전 동의 질문이 거절 안내로 끊기지 않게).
-    if stage is None or merged != before or (errors and stage == "confirm"):
+    if stage is None or merged != before or (errors and stage in ("confirm", "compose")):
         stage = "intake"
-    return {**merged, "stage": stage}, errors, notes
+    out = {**merged, "stage": stage}
+    if reset and not complete(out):
+        out["reset"] = reset
+    return out, errors, notes
 
 
 def missing(trip: dict | None) -> list[str]:
@@ -158,7 +185,7 @@ def missing(trip: dict | None) -> list[str]:
 
 def needs_stay(trip: dict) -> bool:
     """계획 작성 중 숙소를 조회할지. 당일치기는 항상 조회하지 않는다."""
-    return trip["nights"] > 0 and bool(trip.get("need_stay"))
+    return trip.get("nights", 0) > 0 and bool(trip.get("need_stay"))
 
 
 def complete(trip: dict | None) -> bool:
@@ -189,5 +216,14 @@ def summary(trip: dict) -> str:
     return "\n".join(lines) + "\n\n" + PLAN_OFFER_TEXT
 
 
+def ask_again(messages: list[str], trip: dict) -> str:
+    """거절 문구 뒤에 아직 필요한 항목을 붙인 안내. 모델 문구에 기대지 않고 코드가 사용자에게 보여 준다."""
+    lacking = missing(trip)
+    ask = "계획을 세우려면 아래 내용을 알려 주세요.\n" + "\n".join(
+        f"- {label}" + (" (당일치기 가능)" if label == REQUIRED["nights"] else "") for label in lacking
+    )
+    return "\n\n".join([*dict.fromkeys(messages), *([ask] if lacking else [])])
+
+
 def public(trip: dict) -> dict:
-    return {k: v for k, v in trip.items() if k != "stage"}
+    return {k: v for k, v in trip.items() if k not in ("stage", "reset")}

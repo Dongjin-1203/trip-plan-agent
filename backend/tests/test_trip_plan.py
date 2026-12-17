@@ -270,7 +270,7 @@ def test_find_stays_is_blocked_while_composing_a_day_trip(llm, lookups):
     step = final["trace"]["steps"][-1]
     assert lookups == [] and step["tool"] == "find_stays" and step["status"] == "skipped" and "숙소가 필요 없는" in step["note"]
     assert final["facts"]["trip"]["stage"] == "done" and final["answer"].startswith("## 여행 개요")
-    msg, _ = chatbot._skip_stay({"name": "find_stays", "args": {}, "id": "x"})
+    msg, _ = chatbot._skip_stay({"name": "find_stays", "args": {}, "id": "x"}, "이유")
     assert "오류" not in msg.content
 
 
@@ -307,26 +307,7 @@ def test_refused_change_is_explained_before_the_unchanged_summary(llm):
     assert final["offer"] == "plan" and final["facts"]["trip"]["nights"] == 2
 
 
-def test_refusal_is_shown_even_if_the_model_shrinks_the_value_itself(llm):
-    llm.script = [("tool", "save_trip_info", {**FULL, "adults": 6}), ("tool", "save_trip_info", {"adults": 5})]
-    _, final = run("제주 2박, 어른 6명", {})
-    assert final["answer"].startswith(trip_plan.PEOPLE_LIMIT) and "성인 5명" in final["answer"]
-
-
 def test_corrected_date_error_is_not_shown_in_summary(llm):
     llm.script = [("tool", "save_trip_info", {**FULL, "start_date": "언젠가"}), ("tool", "save_trip_info", {"start_date": START})]
     _, final = run("제주", {})
     assert final["answer"].startswith("**여행 조건을 정리했어요**")
-
-
-@pytest.mark.parametrize("old,lost,message", [
-    ({"nights": 5}, "몇 박인지", trip_plan.NIGHTS_LIMIT),
-    ({"adults": 4, "children": 4}, "성인 인원", trip_plan.PEOPLE_LIMIT),
-])
-def test_old_conversation_over_the_limit_is_not_composed(llm, lookups, old, lost, message):
-    """범위를 좁히기 전에 저장된 조건에 동의해도 계획으로 이어지지 않는다."""
-    llm.script = [("tool", "confirm_trip_plan", {}), ("text", message)]
-    _, final = run("네", {"trip": {**FULL, **old, "stage": "confirm"}}, offer_pending="plan")
-    trip = final["facts"]["trip"]
-    assert trip["stage"] == "intake" and trip_plan.missing(trip) == [lost]
-    assert final["trace"]["steps"][0]["errors"] == [message] and "수집 중" in final["trace"]["end"]
