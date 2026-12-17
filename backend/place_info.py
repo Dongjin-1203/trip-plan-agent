@@ -6,9 +6,10 @@
 - 요일별 시간은 정해진 형식(HH:MM-HH:MM, closed)만 받는다. 날짜별 운영 여부는 이 값으로 코드가 계산한다.
 - 공휴일·임시 휴업은 알 수 없으므로 화면과 답변에서 '방문 전 확인'을 붙인다.
 검색은 장소마다 한 번이라 비용이 들어서 결과를 캐시하고(set_cache로 DB 캐시를 연결한다),
-요청 하나가 새로 실행하는 검색 수를 SearchBudget으로 제한한다(캐시로 답한 것은 세지 않는다)."""
+요청 하나가 새로 실행하는 검색 도구 호출 수를 SearchBudget으로 제한한다(캐시로 답한 것은 세지 않는다)."""
 import hashlib
 import json
+import logging
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +31,8 @@ MAX_DATES = 7
 MAX_MENU = 5
 MAX_SOURCES = 3
 CACHE_DAYS = 7
-DEFAULT_SEARCH_LIMIT = 12  # 요청 하나의 새 웹 검색 상한. WEB_SEARCH_LIMIT_PER_REQUEST로 바꾼다
+DEFAULT_SEARCH_LIMIT = 12  # 요청 하나의 새 웹 검색(도구 호출) 상한. WEB_SEARCH_LIMIT_PER_REQUEST로 바꾼다
+CALLS_PER_PLACE = 1  # 장소 하나에 허용하는 검색 도구 호출 수. 상한 12건으로 관광지 6곳과 식당 6곳을 모두 조회할 수 있는 값
 SEARCH_TIMEOUT = 45
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KO = dict(zip(DAYS, "월화수목금토일"))
@@ -48,19 +50,25 @@ def set_cache(get, put) -> None:
 
 
 class SearchBudget:
-    """요청 하나가 새로 실행할 수 있는 웹 검색 수. 병렬로 도는 검색이 함께 쓰므로 잠그고 센다."""
+    """요청 하나가 새로 실행할 수 있는 웹 검색 도구 호출 수. 병렬로 도는 검색이 함께 쓰므로 잠그고 센다.
+    검색 전에 최대 호출 수를 예약하고(reserve), 응답을 받으면 실제 호출 수로 맞춘다(settle)."""
 
     def __init__(self):
         self._left = get_limit("WEB_SEARCH_LIMIT_PER_REQUEST", DEFAULT_SEARCH_LIMIT)
         self._lock = threading.Lock()
 
-    def take(self) -> bool:
-        """검색 한 건을 쓴다. 남은 것이 없으면 False."""
+    def reserve(self, calls: int) -> bool:
+        """호출 수를 미리 뺀다. 남은 것이 모자라면 빼지 않고 False."""
         with self._lock:
-            if self._left <= 0:
+            if self._left < calls:
                 return False
-            self._left -= 1
+            self._left -= calls
             return True
+
+    def settle(self, reserved: int, actual: int) -> None:
+        """예약한 수를 실제 호출 수로 맞춘다. 예약보다 많이 실행됐으면 그만큼 더 빼서 다음 검색을 막는다."""
+        with self._lock:
+            self._left += reserved - actual
 
 
 _budget: ContextVar[SearchBudget | None] = ContextVar("web_search_budget", default=None)
@@ -109,16 +117,18 @@ def _prompt(name: str, address: str, kind: str) -> str:
     )
 
 
-def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict]]:
-    """OpenAI 웹검색으로 한 장소를 조회한다. 반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}])."""
+def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], int]:
+    """OpenAI 웹검색으로 한 장소를 조회한다. 반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}], 실행된 검색 도구 호출 수)."""
     client = OpenAI(api_key=get_api_key(), timeout=SEARCH_TIMEOUT, max_retries=0)
     resp = client.responses.create(
         model=_model(),
         input=_prompt(name, address, kind),
         tools=[{"type": "web_search", "user_location": {"type": "approximate", "country": "KR"}}],
+        max_tool_calls=CALLS_PER_PLACE,  # 응답 하나의 내장 도구 호출 합계(검색·페이지 열기 등). 넘는 호출은 실행되지 않는다
         max_output_tokens=900,
         store=False,
     )
+    calls = sum(getattr(item, "type", "") == "web_search_call" for item in resp.output)
     sources: list[dict] = []
     for item in resp.output:
         if getattr(item, "type", "") != "message":
@@ -127,7 +137,7 @@ def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict]]:
             for ann in getattr(part, "annotations", None) or []:
                 if getattr(ann, "type", "") == "url_citation":
                     sources.append({"title": (ann.title or "")[:80], "url": ann.url})
-    return resp.output_text, sources
+    return resp.output_text, sources, calls
 
 
 def _clean_sources(sources: list[dict]) -> list[dict]:
@@ -214,12 +224,15 @@ def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
             hit = None
         if hit:
             return {**base, **hit, "cached": True}
-    if not budget.take():  # 검색하지 않은 결과이므로 캐시에 넣지 않는다
+    if not budget.reserve(CALLS_PER_PLACE):  # 검색하지 않은 결과이므로 캐시에 넣지 않는다
         return {**base, **_not_found(), "cached": False, "search_limited": True}
     try:
-        text, sources = _web_search(ref.name, ref.address, kind)
+        text, sources, calls = _web_search(ref.name, ref.address, kind)
+        budget.settle(CALLS_PER_PLACE, calls)
+        if calls > CALLS_PER_PLACE:
+            logging.getLogger("travel_api").warning("web search used %d tool calls (allowed %d)", calls, CALLS_PER_PLACE)
         info = parse(text, sources, kind)
-    except Exception:  # 키·네트워크·모델 오류. 내부 정보는 노출하지 않는다.
+    except Exception:  # 키·네트워크·모델 오류. 내부 정보는 노출하지 않는다. 검색이 실행됐을 수 있어 예약은 돌려주지 않는다.
         return {**base, "status": "error", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": [], "cached": False}
     info["queried_at"] = now_kst().isoformat(timespec="seconds")
     if _cache_put:

@@ -115,6 +115,7 @@ export default function Chat() {
     setLive({ text: "", label: "답변을 준비하고 있어요…", lines: [] });
 
     let sid = activeId;
+    let started = false; // SSE가 시작되기 전에 거절되면 서버의 대화는 그대로다
     let ended: "final" | "error" | null = null;
     try {
       for await (const ev of streamChat({
@@ -124,6 +125,7 @@ export default function Chat() {
         retry: !!opts.retry,
         regenerate: !!opts.regenerate,
       })) {
+        started = true;
         if (ev.type === "session") {
           sid = ev.id;
           setActiveId(ev.id);
@@ -174,7 +176,7 @@ export default function Chat() {
           /* 아래에서 화면 기준으로 되돌린다 */
         }
       }
-      if (!restored) setMessages(base);
+      if (!restored) setMessages(started ? base : messages);
       if (!opts.retry && !activeId && sid) {
         setActiveId(null);
         remember(null);

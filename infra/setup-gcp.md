@@ -17,7 +17,7 @@ GitHub 저장소 `Dongjin-1203/trip-plan-agent`에 push하면 Cloud Build가 자
 
 ## 비용 주의
 - **Cloud SQL은 요청이 없어도 켜져 있는 동안 계속 과금**됩니다(가장 작은 사양이지만 0원이 아니에요). 쓰지 않을 때는 인스턴스를 중지(`gcloud sql instances patch travel-db --activation-policy=NEVER`)하거나 삭제하세요.
-- Cloud Run은 요청이 없으면 0으로 줄지만, 요청이 많으면 OpenAI·카카오 사용량이 늘어납니다. 그래서 **요청 횟수 제한**(사용자별 분당 8회·일 150회, IP별 분당 30회, 서비스 전체 하루 200회), **요청당 새 웹 검색 12건 제한**과 `--max-instances 3`을 걸어 두었습니다. 값은 `infra/cloudbuild.backend.yaml`의 substitutions에서 바꿉니다. 횟수를 막을 뿐 청구 금액의 상한을 보장하지는 않습니다.
+- Cloud Run은 요청이 없으면 0으로 줄지만, 요청이 많으면 OpenAI·카카오 사용량이 늘어납니다. 그래서 **요청 횟수 제한**(사용자별 분당 8회·일 150회, IP별 분당 30회·일 40회, 서비스 전체 하루 200회), **요청당 새 웹 검색 12건 제한**과 `--max-instances 3`을 걸어 두었습니다. 값은 `infra/cloudbuild.backend.yaml`의 substitutions에서 바꿉니다. 횟수를 막을 뿐 청구 금액의 상한을 보장하지는 않습니다.
 - 시작 전에 **예산 알림**을 만드는 걸 권합니다: 콘솔 → 결제 → 예산 및 알림 → 월 예산(예: 1만 원)과 50%·90% 알림.
 
 ## 1단계. 결제 연결 (직접 해야 해요)

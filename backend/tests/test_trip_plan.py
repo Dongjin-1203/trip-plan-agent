@@ -118,7 +118,7 @@ def test_consent_composes_plan_with_wider_limits_and_no_draft_card(llm, monkeypa
     monkeypatch.setattr(tools, "_search", lambda region, category: [{"name": "협재해수욕장", "address": "제주", "map_link": "http://place.map.kakao.com/1", "x": "126.2", "y": "33.3"}])
     monkeypatch.setattr(weather, "forecast", lambda region, date: {"status": "ok", "source": "t", "queried_at": "q", "region": region, "date": START, "weekday": "토", "temp_max": 18.0, "temp_min": 10.0, "precip_prob": 10, "units": {}})
     monkeypatch.setattr(place_info, "_cache_get", None)
-    monkeypatch.setattr(place_info, "_web_search", lambda n, a, k: (json.dumps({"found": True, "weekly_hours": {"sat": "09:00-18:00"}}), [{"title": "t", "url": "https://example.com/x"}]))
+    monkeypatch.setattr(place_info, "_web_search", lambda n, a, k: (json.dumps({"found": True, "weekly_hours": {"sat": "09:00-18:00"}}), [{"title": "t", "url": "https://example.com/x"}], 1))
     monkeypatch.setattr(stays, "search_stays", lambda *a, **k: {"stays": [{"gid": 7, "name": "바다호텔", "booking_link": "https://accommodation.myrealtrip.com/union/products/7?x=1"}], "source": "s", "queried_at": "q", "params": {}})
     trip, _, _ = trip_plan.update(None, FULL)
     trip["stage"] = "confirm"

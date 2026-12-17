@@ -27,16 +27,19 @@ function waitText(seconds: number): string {
 async function toError(res: Response): Promise<ApiError> {
   let detail = "";
   let retry: number | undefined;
+  let daily = false; // 하루 상한(IP별·서비스 전체)은 서버 문구로 구분해 보여 준다
   try {
     const body = await res.json();
     detail = typeof body?.detail === "string" ? body.detail : "";
     if (typeof body?.retry_after === "number") retry = body.retry_after;
+    daily = typeof body?.scope === "string";
   } catch {
     /* 본문이 JSON이 아님 */
   }
   const header = Number(res.headers.get("retry-after"));
   if (retry === undefined && Number.isFinite(header) && header > 0) retry = header;
   if (res.status === 429) {
+    if (daily && detail) return new ApiError(429, retry ? `${detail} (${waitText(retry)} 뒤)` : detail, retry);
     const wait = retry ? `${waitText(retry)} 뒤에` : "잠시 뒤에";
     return new ApiError(429, `요청이 너무 많아요. ${wait} 다시 시도해 주세요.`, retry);
   }

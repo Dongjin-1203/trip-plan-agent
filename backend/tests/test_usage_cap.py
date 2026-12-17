@@ -1,10 +1,13 @@
-"""서비스 전체 하루 상한과 요청당 웹 검색 상한. 모델과 외부 API는 모두 대역이다."""
+"""IP별·서비스 전체 하루 상한과 요청당 웹 검색 상한. 모델과 외부 API는 모두 대역이다."""
 import importlib
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import httpx
+import openai
 import pytest
 from langchain_core.messages import AIMessageChunk
 from sqlalchemy import create_engine, select
@@ -60,7 +63,7 @@ def test_blocked_request_calls_nothing_and_tells_when_to_retry(client, monkeypat
         res = post(client, 1, **body)
         assert res.status_code == 429
         assert res.json()["retry_after"] == int(res.headers["retry-after"]) == 2.5 * 3600
-        assert "자정" in res.json()["detail"]
+        assert "자정" in res.json()["detail"] and res.json()["scope"] == "service"
     assert called == []
     assert client.get("/api/sessions", headers=headers("client-000000000001")).json() == []
 
@@ -153,7 +156,7 @@ def test_two_servers_sharing_db_never_exceed_cap_under_concurrency(monkeypatch):
             start.wait()
         with servers[i % 2]() as db:
             try:
-                ratelimit.check_service(db)
+                ratelimit.check_daily(db, f"10.1.0.{i}")
                 return True
             except ratelimit.RateLimited:
                 return False
@@ -189,20 +192,123 @@ def test_postgresql_statement_checks_and_counts_in_one_step(monkeypatch):
             return SimpleNamespace(dialect=postgresql.dialect())
 
         def execute(self, stmt):
-            seen.append(str(stmt.compile(dialect=postgresql.dialect())))
+            seen.append(" ".join(str(stmt.compile(dialect=postgresql.dialect())).split()))
             return SimpleNamespace(scalar_one_or_none=lambda: 1)
 
         def commit(self):
             pass
 
-    ratelimit.check_service(Db())
-    sql = " ".join(seen[0].split())
-    assert len(seen) == 1 and "ON CONFLICT (key) DO UPDATE SET count = (rate_counters.count +" in sql
-    assert "WHERE rate_counters.count <" in sql and sql.endswith("RETURNING rate_counters.count")
+    ratelimit.check_daily(Db(), "10.0.0.1")
+    assert len(seen) == 2  # IP별, 서비스 전체
+    for sql in seen:
+        assert "ON CONFLICT (key) DO UPDATE SET count = (rate_counters.count +" in sql
+        assert "WHERE rate_counters.count <" in sql and sql.endswith("RETURNING rate_counters.count")
+
+
+# ── IP별 하루 상한 ──
+def from_ip(client, n, ip, message="안녕", **body):
+    """사용자 n이 ip에서 보낸다."""
+    return client.post("/api/chat", json={"message": message, **body}, headers={**headers(f"client-{n:012d}"), "X-Forwarded-For": ip})
+
+
+@pytest.fixture
+def no_minute_limit(monkeypatch):
+    """하루 상한만 보려고 IP별 분당 제한을 넉넉히 둔다."""
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_MINUTE", 10_000)
+
+
+def test_ip_cap_allows_40_across_users_and_blocks_next(client, fake_ask, no_minute_limit, monkeypatch):
+    assert settings.IP_RATE_LIMIT_PER_DAY == 40
+    set_time(monkeypatch, 2026, 12, 17, 21, 30)
+    assert all(from_ip(client, n, "203.0.113.5").status_code == 200 for n in range(40))
+    res = from_ip(client, 40, "203.0.113.5")
+    assert res.status_code == 429 and res.json()["scope"] == "ip"
+    assert res.json()["retry_after"] == int(res.headers["retry-after"]) == 2.5 * 3600
+    assert "네트워크" in res.json()["detail"] and "자정" in res.json()["detail"]
+    assert len(fake_ask.calls) == 40 == service_count()  # 막힌 요청은 에이전트를 부르지 않고 전체 상한도 쓰지 않는다
+    assert client.get("/api/sessions", headers=headers("client-000000000040")).json() == []
+    assert from_ip(client, 41, "203.0.113.6").status_code == 200  # 다른 IP는 영향이 없다
+
+
+def test_ip_cap_resets_at_korean_midnight(client, fake_ask, monkeypatch):
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", 1)
+    set_time(monkeypatch, 2026, 12, 17, 23, 59, 59)
+    assert [from_ip(client, n, "203.0.113.5").status_code for n in (1, 2)] == [200, 429]
+    set_time(monkeypatch, 2026, 12, 18, 0, 0, 0)
+    assert from_ip(client, 3, "203.0.113.5").status_code == 200
+    set_time(monkeypatch, 2026, 12, 18, 9, 0, 1)
+    assert from_ip(client, 4, "203.0.113.5").status_code == 429
+
+
+def test_service_cap_block_does_not_use_ip_cap(client, fake_ask, monkeypatch):
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", 2)
+    monkeypatch.setattr(settings, "SERVICE_RATE_LIMIT_PER_DAY", 1)
+    codes = [from_ip(client, n, "203.0.113.5") for n in range(4)]
+    assert [r.status_code for r in codes] == [200, 429, 429, 429] and codes[-1].json()["scope"] == "service"
+    monkeypatch.setattr(settings, "SERVICE_RATE_LIMIT_PER_DAY", 10)
+    assert [from_ip(client, n, "203.0.113.5").status_code for n in range(4, 6)] == [200, 429]
+
+
+def test_existing_limits_answer_without_scope_and_do_not_use_ip_cap(client, fake_ask, monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_PER_MINUTE", 1)
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", 2)
+    assert from_ip(client, 1, "203.0.113.5").status_code == 200
+    blocked = from_ip(client, 1, "203.0.113.5")
+    assert blocked.status_code == 429 and "scope" not in blocked.json()
+    assert from_ip(client, 2, "203.0.113.5", session_id="0" * 32).status_code == 404
+    assert from_ip(client, 3, "203.0.113.5").status_code == 200
+
+
+def test_concurrent_requests_from_one_ip_stop_at_ip_cap(client, fake_ask, no_minute_limit, monkeypatch):
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", 5)
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda n: from_ip(client, n, "203.0.113.5").status_code, range(16)))
+    assert codes.count(200) == 5 == len(fake_ask.calls) == service_count() and codes.count(429) == 11
+
+
+@pytest.mark.parametrize("ip,unit", [
+    ("203.0.113.5", "203.0.113.5"), (" 203.0.113.5 ", "203.0.113.5"), ("::ffff:203.0.113.5", "203.0.113.5"),
+    ("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"), ("2001:0DB8:0001:0002:bbbb::2", "2001:db8:1:2::/64"),
+    ("2001:db8:1:3::1", "2001:db8:1:3::/64"),
+    ("", "unknown"), ("unknown", "unknown"), ("testclient", "unknown"), ("999.1.1.1", "unknown"),
+])
+def test_daily_ip_unit(ip, unit):
+    assert ratelimit.daily_ip_unit(ip) == unit
+
+
+def test_requests_without_ip_share_one_cap(client, fake_ask, monkeypatch):
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", 2)
+    assert [from_ip(client, n, ip).status_code for n, ip in enumerate(["", "not-an-ip", "unknown"])] == [200, 200, 429]
+
+
+def test_ip_cap_uses_only_the_trusted_address(client, fake_ask, monkeypatch):
+    """웹 서버가 넘긴 값(신뢰 설정이 켜졌을 때) 또는 인프라가 붙인 X-Forwarded-For 마지막 값만 쓴다."""
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", 1)
+
+    def send(n, **extra):
+        return client.post("/api/chat", json={"message": "m"}, headers={**headers(f"client-{n:012d}"), **extra}).status_code
+
+    real = "203.0.113.5"
+    assert send(1, **{"X-Forwarded-For": f"198.51.100.1, {real}", "X-Client-Ip": "198.51.100.1", "X-Real-Ip": "198.51.100.1"}) == 200
+    assert send(2, **{"X-Forwarded-For": f"198.51.100.2, {real}", "X-Client-Ip": "198.51.100.2", "X-Real-Ip": "198.51.100.2"}) == 429
+    monkeypatch.setattr(settings, "TRUST_CLIENT_IP_HEADER", True)
+    assert send(3, **{"X-Client-Ip": real, "X-Forwarded-For": "198.51.100.3"}) == 429
+    assert send(4, **{"X-Client-Ip": "203.0.113.6", "X-Forwarded-For": "198.51.100.3"}) == 200
+
+
+def test_ip_is_kept_only_in_expiring_counters(client, fake_ask, caplog):
+    from api.db import utcnow
+
+    from_ip(client, 1, "2001:db8:1:2:aaaa::1")
+    with SessionLocal() as db:
+        rows = db.execute(select(RateCounter.key, RateCounter.expires_at).where(RateCounter.key.startswith("ip-kst-day:"))).all()
+    assert len(rows) == 1 and "aaaa" not in rows[0].key  # IPv6는 앞부분만 남긴다
+    assert rows[0].expires_at <= utcnow() + timedelta(days=1, minutes=2)
+    assert "2001:db8" not in caplog.text
 
 
 # ── DB 오류·설정 ──
-@pytest.mark.parametrize("step", ["check", "check_service"])
+@pytest.mark.parametrize("step", ["check", "check_daily"])
 def test_db_error_blocks_instead_of_passing(client, fake_ask, monkeypatch, caplog, step):
     def broken(*a):
         raise OperationalError("SELECT secret-sql", {"key": CLIENT_A}, Exception("db down"))
@@ -228,14 +334,14 @@ def test_limit_setting_values(monkeypatch, raw, expected):
     assert config.get_limit("SOME_LIMIT", 200) == expected
 
 
-def test_caps_are_changed_by_environment(monkeypatch):
+@pytest.mark.parametrize("name,default", [("SERVICE_RATE_LIMIT_PER_DAY", 200), ("IP_RATE_LIMIT_PER_DAY", 40)])
+def test_daily_caps_are_changed_by_environment(monkeypatch, name, default):
     try:
-        monkeypatch.setenv("SERVICE_RATE_LIMIT_PER_DAY", "7")
-        assert importlib.reload(settings).SERVICE_RATE_LIMIT_PER_DAY == 7
-        monkeypatch.setenv("SERVICE_RATE_LIMIT_PER_DAY", "-7")
-        assert importlib.reload(settings).SERVICE_RATE_LIMIT_PER_DAY == 200
+        for raw, expected in (("7", 7), ("-7", default), ("많이", default), ("", default)):
+            monkeypatch.setenv(name, raw)
+            assert getattr(importlib.reload(settings), name) == expected
     finally:
-        monkeypatch.delenv("SERVICE_RATE_LIMIT_PER_DAY")
+        monkeypatch.delenv(name)
         importlib.reload(settings)
 
 
@@ -251,7 +357,7 @@ def searches(monkeypatch):
 
     def fake(name, address, kind):
         out.names.append(name)
-        return '{"found": true, "closed_note": "월요일 휴무"}', [{"title": "t", "url": "https://example.com/a"}]
+        return '{"found": true, "closed_note": "월요일 휴무"}', [{"title": "t", "url": "https://example.com/a"}], 1
 
     monkeypatch.setattr(place_info, "_web_search", fake)
     monkeypatch.setattr(place_info, "_cache_get", out.cache.get)
@@ -340,4 +446,76 @@ def test_search_budget_counts_exactly_under_contention(monkeypatch):
     monkeypatch.setenv("WEB_SEARCH_LIMIT_PER_REQUEST", "50")
     budget = place_info.SearchBudget()
     with ThreadPoolExecutor(16) as pool:
-        assert sum(pool.map(lambda _: budget.take(), range(500))) == 50
+        assert sum(pool.map(lambda _: budget.reserve(1), range(500))) == 50
+
+
+# ── 검색 도구 호출 단위 집계(실제 OpenAI SDK + HTTP 대역) ──
+@pytest.fixture
+def provider(monkeypatch):
+    """SDK가 보낸 요청 본문을 모으고, 모델이 장소마다 wants번 검색하려 할 때의 응답을 만든다.
+    obeys=True면 공식 문서대로 max_tool_calls를 넘는 호출은 실행하지 않는다."""
+    state = SimpleNamespace(bodies=[], wants=1, obeys=True, executed=0, lock=threading.Lock())
+
+    def handler(request):
+        body = json.loads(request.content)
+        n = min(state.wants, body["max_tool_calls"]) if state.obeys else state.wants
+        with state.lock:
+            state.bodies.append(body)
+            state.executed += n
+        actions = [{"type": "search", "query": "q"}, {"type": "open_page", "url": "https://example.com/a"}]
+        output = [{"type": "web_search_call", "id": f"ws{i}", "status": "completed", "action": actions[i % 2]} for i in range(n)]
+        output.append({"type": "message", "id": "m", "role": "assistant", "status": "completed", "content": [{
+            "type": "output_text", "text": '{"found": true, "closed_note": "월요일 휴무"}',
+            "annotations": [{"type": "url_citation", "start_index": 0, "end_index": 1, "title": "t", "url": "https://example.com/a"}],
+        }]})
+        return httpx.Response(200, json={
+            "id": "r", "object": "response", "created_at": 0, "status": "completed", "model": "test", "output": output,
+            "parallel_tool_calls": True, "tool_choice": "auto", "tools": [],
+        })
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+
+    def client(**kwargs):
+        return openai.OpenAI(**kwargs, http_client=http)
+
+    monkeypatch.setattr(place_info, "OpenAI", client)
+    monkeypatch.setattr(place_info, "_cache_get", None)
+    monkeypatch.setattr(place_info, "_cache_put", None)
+    return state
+
+
+def test_tool_call_limit_is_sent_to_the_api(monkeypatch, provider):
+    infos = run_turn(monkeypatch, [call(0, 1)])
+    assert infos[0]["status"] == "found"
+    assert provider.bodies[0]["max_tool_calls"] == place_info.CALLS_PER_PLACE == 1
+    assert [t["type"] for t in provider.bodies[0]["tools"]] == ["web_search"]
+
+
+def test_executed_tool_calls_stay_within_cap_when_model_wants_more(monkeypatch, provider):
+    provider.wants = 5
+    infos = run_turn(monkeypatch, [call(0, 6), call(6, 6), call(12, 6)])
+    assert provider.executed == 12
+    assert [i["status"] for i in infos] == ["found"] * 12 + ["not_found"] * 6
+
+
+def test_response_with_several_tool_calls_is_counted_by_calls(monkeypatch, provider):
+    """공급자가 허용 수를 넘겨 실행했더라도 응답에 든 호출 수만큼 예산을 줄여 다음 검색을 막는다."""
+    provider.wants, provider.obeys = 4, False
+    infos = run_turn(monkeypatch, [call(i, 1) for i in range(4)])
+    assert provider.executed == 12 and len(provider.bodies) == 3
+    assert [i["status"] for i in infos] == ["found"] * 3 + ["not_found"]
+
+
+def test_response_without_tool_calls_returns_the_reservation(monkeypatch, provider):
+    monkeypatch.setenv("WEB_SEARCH_LIMIT_PER_REQUEST", "1")
+    provider.wants = 0
+    infos = run_turn(monkeypatch, [call(0, 1), call(1, 1)])
+    assert len(provider.bodies) == 2 and not any(i.get("search_limited") for i in infos)
+
+
+def test_parallel_reservations_never_exceed_the_remaining_budget(monkeypatch):
+    monkeypatch.setenv("WEB_SEARCH_LIMIT_PER_REQUEST", "10")
+    budget = place_info.SearchBudget()
+    with ThreadPoolExecutor(16) as pool:
+        assert sum(pool.map(lambda _: budget.reserve(3), range(100))) == 3  # 3 x 3 = 9, 남은 1로는 예약할 수 없다
+    assert budget.reserve(1) and not budget.reserve(1)

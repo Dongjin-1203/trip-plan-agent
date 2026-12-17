@@ -23,8 +23,11 @@ logger = logging.getLogger("travel_api")
 logging.basicConfig(level=logging.INFO)
 
 GENERIC_ERROR = "답변을 가져오는 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."
-RATE_LIMITED = "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."
-SERVICE_LIMITED = "오늘 준비한 이용 횟수를 모두 사용했어요. 한국 시간 자정 이후에 다시 이용해 주세요."
+LIMIT_DETAILS = {  # ratelimit.RateLimited.scope별 안내
+    None: "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
+    "ip": "지금 접속한 네트워크에서 오늘 쓸 수 있는 횟수를 모두 사용했어요. 한국 시간 자정 이후에 다시 이용해 주세요.",
+    "service": "오늘 서비스 전체의 이용 횟수가 모두 사용됐어요. 한국 시간 자정 이후에 다시 이용해 주세요.",
+}
 CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 SESSION_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -205,14 +208,14 @@ def _chat_stream(session_id: str, client_id: str, question: str, food_request: d
         db.close()
 
 
-def _limit_response(check, detail: str) -> JSONResponse | None:
+def _limit_response(check) -> JSONResponse | None:
     """사용량 제한을 확인한다. 통과하면 None. 횟수를 셀 수 없으면(DB 오류) 통과시키지 않고 503으로 막는다."""
     try:
         check()
     except ratelimit.RateLimited as e:
         return JSONResponse(
             status_code=429,
-            content={"detail": detail, "retry_after": e.retry_after},
+            content={"detail": LIMIT_DETAILS[e.scope], "retry_after": e.retry_after, **({"scope": e.scope} if e.scope else {})},
             headers={"Retry-After": str(e.retry_after)},
         )
     except SQLAlchemyError as e:  # 원문에는 SQL과 사용자 ID·IP가 들어갈 수 있어 종류만 남긴다
@@ -223,8 +226,9 @@ def _limit_response(check, detail: str) -> JSONResponse | None:
 
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client_id)):
+    ip = client_ip(request)
     with SessionLocal() as db:
-        if blocked := _limit_response(lambda: ratelimit.check(db, client_id, client_ip(request)), RATE_LIMITED):
+        if blocked := _limit_response(lambda: ratelimit.check(db, client_id, ip)):
             return blocked
         session = None
         if req.session_id:
@@ -234,8 +238,8 @@ def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client
                 if stored is None:
                     raise HTTPException(409, "다시 생성할 답변이 없어요.")
                 req.message = stored  # 저장된 질문으로 다시 처리한다(클라이언트가 보낸 문장은 쓰지 않는다)
-        # 모델·외부 API를 부르게 될 요청만 전체 상한에 넣는다(위에서 거절된 요청은 세지 않는다).
-        if blocked := _limit_response(lambda: ratelimit.check_service(db), SERVICE_LIMITED):
+        # 모델·외부 API를 부르게 될 요청만 하루 상한(IP별, 전체)에 넣는다(위에서 거절된 요청은 세지 않는다).
+        if blocked := _limit_response(lambda: ratelimit.check_daily(db, ip)):
             return blocked
         if session is None:
             session = store.create_session(db, client_id, req.message)

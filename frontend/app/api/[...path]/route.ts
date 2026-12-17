@@ -18,10 +18,9 @@ function json(status: number, detail: string, extra: HeadersInit = {}) {
 
 function clientIp(req: NextRequest): string | null {
   // Cloud Run은 실제 접속자 IP를 X-Forwarded-For 목록의 "맨 끝"에 붙인다. 앞쪽 값은 접속자가 임의로 보낼 수 있어서
-  // 첫 번째 값을 쓰면 IP별 요청 제한을 속일 수 있다.
+  // 첫 번째 값을 쓰면 IP별 요청 제한을 속일 수 있다. 값이 없으면 다른 헤더로 대신하지 않고 보내지 않는다(백엔드가 합쳐서 센다).
   const xff = req.headers.get("x-forwarded-for");
-  if (xff) return xff.split(",").pop()?.trim() || null;
-  return req.headers.get("x-real-ip");
+  return xff?.split(",").pop()?.trim() || null;
 }
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {

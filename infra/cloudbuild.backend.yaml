@@ -11,8 +11,9 @@ substitutions:
   _RATE_PER_MINUTE: "8"        # 사용자별 분당 요청 한도
   _RATE_PER_DAY: "150"         # 사용자별 일일 요청 한도
   _IP_RATE_PER_MINUTE: "30"    # IP별 분당 요청 한도
+  _IP_RATE_PER_DAY: "40"       # IP별 하루 요청 상한, 한국 시간 자정 초기화
   _SERVICE_RATE_PER_DAY: "200" # 서비스 전체(모든 사용자 합산) 하루 요청 상한, 한국 시간 자정 초기화
-  _WEB_SEARCH_PER_REQUEST: "12" # 요청 하나가 새로 실행하는 웹 검색 상한(캐시 제외)
+  _WEB_SEARCH_PER_REQUEST: "12" # 요청 하나가 새로 실행하는 웹 검색 도구 호출 상한(캐시 제외)
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -43,7 +44,7 @@ steps:
         set -euo pipefail
         # 셸 변수는 Cloud Build 치환과 겹치지 않게 $$ 로 쓴다.
         SECRETS="OPENAI_API_KEY=OPENAI_API_KEY:latest,KAKAO_REST_API_KEY=KAKAO_REST_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest"
-        ENVS="TRUST_CLIENT_IP_HEADER=true,RATE_LIMIT_PER_MINUTE=${_RATE_PER_MINUTE},RATE_LIMIT_PER_DAY=${_RATE_PER_DAY},IP_RATE_LIMIT_PER_MINUTE=${_IP_RATE_PER_MINUTE},SERVICE_RATE_LIMIT_PER_DAY=${_SERVICE_RATE_PER_DAY},WEB_SEARCH_LIMIT_PER_REQUEST=${_WEB_SEARCH_PER_REQUEST}"
+        ENVS="TRUST_CLIENT_IP_HEADER=true,RATE_LIMIT_PER_MINUTE=${_RATE_PER_MINUTE},RATE_LIMIT_PER_DAY=${_RATE_PER_DAY},IP_RATE_LIMIT_PER_MINUTE=${_IP_RATE_PER_MINUTE},IP_RATE_LIMIT_PER_DAY=${_IP_RATE_PER_DAY},SERVICE_RATE_LIMIT_PER_DAY=${_SERVICE_RATE_PER_DAY},WEB_SEARCH_LIMIT_PER_REQUEST=${_WEB_SEARCH_PER_REQUEST}"
         # LangSmith 키 값이 시크릿에 있을 때만 트레이싱을 켠다
         if gcloud secrets versions list LANGSMITH_API_KEY --limit 1 --format='value(name)' 2>/dev/null | grep -q .; then
           SECRETS="$$SECRETS,LANGSMITH_API_KEY=LANGSMITH_API_KEY:latest"

@@ -63,7 +63,7 @@ class ChatbotError(Exception):
 def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = None) -> tuple[ToolMessage, dict]:
     """도구를 실행하고 (모델에 돌려줄 메시지, 실행 기록)을 반환한다.
     done: 이번 질문에서 이미 실행한 (도구, 인자) 집합. 같은 인자의 반복 검색은 실행하지 않는다.
-    budget: 이번 질문에서 새로 실행할 수 있는 웹 검색 수."""
+    budget: 이번 질문에서 새로 실행할 수 있는 웹 검색 도구 호출 수."""
     args = call["args"]
     log = {"tool": call["name"], "args": args, "status": "success"}
     key = (call["name"], json.dumps(args, sort_keys=True, ensure_ascii=False))  # 목록 인자도 비교할 수 있게
