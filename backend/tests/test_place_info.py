@@ -1,6 +1,9 @@
 import json
 from datetime import date
+from pathlib import Path
 
+import httpx
+import openai
 import pytest
 
 import place_info
@@ -140,3 +143,131 @@ def test_run_tool_marks_partial_and_no_data(monkeypatch):
     assert log["status"] == "partial" and log["count"] == 1
     _, log = _run_tool({"name": "get_places_info", "args": {**base, "places": [{"name": "b"}]}, "id": "2"}, set())
     assert log["status"] == "no_data" and log["count"] == 0
+
+
+# ── 실제 응답 구조를 본뜬 자료(tests/fixtures: 식별자는 빼고 출처 주소는 예시로 바꿈)와 버린 이유 로그 ──
+PLACE = {"name": "동궁과월지", "address": "경북 경주시 원화로 102"}
+
+
+def fixture(name: str) -> dict:
+    return json.loads((Path(__file__).parent / "fixtures" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def message(resp: dict) -> dict:
+    return resp["output"][1]["content"][0]
+
+
+@pytest.fixture
+def api(monkeypatch):
+    """실제 SDK에 HTTP 대역을 연결한다. state["response"]가 응답이고 state["bodies"]에 보낸 요청이 쌓인다."""
+    state = {"response": fixture("web_search_with_citation"), "status": 200, "bodies": []}
+
+    def handler(request):
+        state["bodies"].append(json.loads(request.content))
+        return httpx.Response(state["status"], json=state["response"])
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(place_info, "OpenAI", lambda **kwargs: openai.OpenAI(**{**kwargs, "api_key": "test"}, http_client=http))
+    monkeypatch.setattr(place_info, "_cache_get", None)
+    monkeypatch.setattr(place_info, "_cache_put", None)
+    return state
+
+
+def lookup(kind="attraction") -> dict:
+    return place_info.lookup_places_info([PLACE], kind)["results"][0]
+
+
+def drops(caplog) -> list[str]:
+    """남은 이유 이름. 앱 로그가 정해진 형식만 쓰고 예외 내용을 붙이지 않는지도 함께 본다."""
+    records = [r for r in caplog.records if r.name == "travel_api"]
+    assert all(r.msg == "place info dropped: %s" and not r.exc_info and r.levelname == "WARNING" for r in records)
+    return [r.args[0] for r in records]
+
+
+def test_cited_response_is_found_and_leaves_no_reason(api, caplog):
+    info = lookup()
+    assert info["status"] == "found" and info["weekly_hours"] == dict.fromkeys(place_info.DAYS, "09:00-22:00")
+    assert info["sources"] == [{"title": "동궁과 월지 안내", "url": "https://example.com/spot/wolji"}]
+    assert drops(caplog) == []
+
+
+def test_complete_values_without_citation_are_dropped_with_their_own_reason(api, caplog):
+    api["response"] = fixture("web_search_without_citation")
+    assert '"mon": "09:00-22:00"' in message(api["response"])["text"]
+    info = lookup()
+    assert info["status"] == "not_found" and info["weekly_hours"] is None and info["sources"] == []
+    assert drops(caplog) == ["no_citation"]
+
+
+def test_consulted_sources_do_not_replace_a_citation(api, caplog):
+    """검색이 참고한 주소(action.sources)는 값의 근거로 쓰지 않는다."""
+    api["response"] = fixture("web_search_without_citation")
+    api["response"]["output"][0]["action"]["sources"] = [{"type": "url", "url": "https://example.com/a"}]
+    assert lookup()["status"] == "not_found" and drops(caplog) == ["no_citation"]
+
+
+@pytest.mark.parametrize("kind", ["attraction", "restaurant"])
+def test_request_asks_for_citation_after_json(api, kind):
+    lookup(kind)
+    prompt = api["bodies"][0]["input"]
+    assert "JSON 다음 줄에는 근거로 쓴 웹 페이지를 출처로 인용하라." in prompt and "다른 글은 쓰지 않는다" not in prompt
+
+
+@pytest.mark.parametrize("before, after", [
+    ("", ""),
+    ("```json\n", "\n```"),
+    ("조회한 결과입니다.\n", ""),
+    ("{장소} 정보 {}\n", ""),
+    ("", "\n출처: ([example.com](https://example.com/a)) {참고}"),
+    ("```json\n", "\n```\n출처: {\"title\": \"안내\"} }"),
+    ("", "\n" + json.dumps({"found": False})),
+], ids=["plain", "code-block", "text-before", "braces-before", "citation-and-braces-after", "code-block-and-object-after", "second-json"])
+def test_first_json_is_read_with_text_around_it(before, after):
+    info = place_info.parse(before + json.dumps(GOOD, ensure_ascii=False, indent=2) + after, SRC, "attraction")
+    assert info["status"] == "found" and info["weekly_hours"]["tue"] == "09:00-18:00"
+
+
+@pytest.mark.parametrize("text, sources, reason", [
+    ("", SRC, "no_json"),
+    ("확인하지 못했습니다.", SRC, "no_json"),
+    ('{"found": true, "weekly_hours": {"mon": "09:00-18:00"}, ', SRC, "no_json"),
+    ('{"weekly_hours": {"mon": "09:00-18:00"}}', SRC, "no_json"),
+    (reply({**GOOD, "found": False}), SRC, "found_not_true"),
+    (reply({**GOOD, "found": "true"}), SRC, "found_not_true"),
+    (reply(GOOD), [], "no_citation"),
+    (reply(GOOD), [{"title": "x", "url": "http://insecure.example/a"}], "no_https_citation"),
+    (reply({"found": True, "weekly_hours": {"mon": "오전 9시"}, "notes": "상시 개방"}), SRC, "no_usable_value"),
+])
+def test_each_parse_condition_has_its_own_reason(caplog, text, sources, reason):
+    assert place_info.parse(text, sources, "attraction") == place_info._not_found()
+    assert drops(caplog) == [reason]
+
+
+def test_lookup_conditions_have_their_own_reasons(monkeypatch, api, caplog):
+    api["response"]["output"][0]["status"] = "failed"
+    assert lookup()["status"] == "not_found"
+    api["status"], api["response"] = 400, {"error": {"message": f"secret {PLACE['name']} https://example.com/a"}}
+    assert lookup()["status"] == "error"
+    monkeypatch.setenv("WEB_SEARCH_LIMIT_PER_REQUEST", "0")
+    assert lookup()["search_limited"] is True
+    monkeypatch.setattr(place_info, "_cache_get", lambda key: place_info._not_found())
+    assert lookup()["cached"] is True
+    assert drops(caplog) == ["no_completed_search", "lookup_error", "search_limit", "cached_miss"]
+
+
+def test_cached_hit_leaves_no_reason(monkeypatch, api, caplog):
+    monkeypatch.setattr(place_info, "_cache_get", lambda key: {**place_info._not_found(), "status": "found"})
+    assert lookup()["cached"] is True and drops(caplog) == []
+
+
+def test_reason_logs_have_no_place_response_or_url(api, caplog):
+    for change in ({"annotations": []}, {"text": "깨진 응답 { https://example.com/b"}):
+        api["response"] = fixture("web_search_with_citation")
+        message(api["response"]).update(change)
+        lookup()
+    api["status"], api["response"] = 400, {"error": {"message": f"secret {PLACE['name']}"}}
+    lookup()
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "travel_api")
+    assert logged.count("place info dropped") == 3
+    for private in (PLACE["name"], PLACE["address"], "example.com", "http", "09:00", "JSON", "깨진", "secret"):
+        assert private not in logged
