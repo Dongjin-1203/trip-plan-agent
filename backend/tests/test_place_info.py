@@ -223,15 +223,38 @@ MENU = '```json\n{"found":true,"menu":[{"name":"Pizza","price":null}]}\n```'
     ("```json\n", "\n```"),
     ("```\n", "\n```"),
     ("\n  ```JSON  \n", "\n  ```  \n"),
+    ("``` json\n", "\n```\n출처: [운영 안내](https://example.com/a)"),
+    ("```\tjson\t\n", "\n```"),
     ("", "\n출처: ([example.com](https://example.com/a)) {참고}"),
     ("", " } ] {\"found\": false}"),
     ("```json\n", "\n```\n출처: {\"title\": \"안내\"} }\n```json\n{\"found\": false}\n```"),
     ("", "\n" + json.dumps({"found": False})),
-], ids=["plain", "code-block", "bare-code-block", "code-block-with-spaces", "citation-and-braces-after", "brackets-right-after",
+], ids=["plain", "code-block", "bare-code-block", "code-block-with-spaces", "space-before-language", "tabs-around-language", "citation-and-braces-after", "brackets-right-after",
         "code-block-then-citation-and-blocks", "second-json"])
 def test_result_at_the_start_is_read(before, after):
     info = place_info.parse(before + json.dumps(GOOD, ensure_ascii=False, indent=2) + after, SRC, "attraction")
     assert info["status"] == "found" and info["weekly_hours"]["tue"] == "09:00-18:00"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
+@pytest.mark.parametrize("fence", ["```json", "``` json", "```\tjson"], ids=["json", "space-json", "tab-json"])
+def test_code_block_lines_end_with_any_newline(newline, fence):
+    data = {**GOOD, "notes": "줄 구분 기호 \u2028 와 \u0085 포함"}
+    body = json.dumps(data, ensure_ascii=False, indent=2).replace("\n", newline)
+    info = place_info.parse(newline.join([fence, body, "```", "출처: [운영 안내](https://example.com/a)"]), SRC, "attraction")
+    assert info["status"] == "found" and info["weekly_hours"]["tue"] == "09:00-18:00" and info["notes"] == data["notes"]
+
+
+@pytest.mark.parametrize("text", [
+    '{"found":true,"weekly_hours":{"mon":"09:00-18:00"},"weekly_hours":{"mon":"24h"}}',
+    '{"found":true,"weekly_hours":{"mon":"09:00-18:00","mon":"24h"}}',
+    '{"found":true,"menu":[{"name":"국밥","name":"수육"}],"closed_note":"월요일 휴무"}',
+    '{"found":false,"found":true,"weekly_hours":{"mon":"09:00-18:00"}}',
+], ids=["top-level", "nested", "in-array", "found-false-then-true"])
+@pytest.mark.parametrize("wrap", ["{}", "```json\n{}\n```", "```json\r\n{}\r\n```\r\n출처"], ids=["object", "code-block", "code-block-crlf"])
+def test_duplicate_keys_are_dropped(caplog, text, wrap):
+    assert place_info.parse(wrap.replace("{}", text), SRC, "restaurant") == place_info._not_found()
+    assert drops(caplog) == ["no_json"]
 
 
 def test_nested_example_in_code_block_is_not_the_result():
@@ -260,6 +283,8 @@ def test_braces_and_quotes_inside_result_strings_are_kept():
     f"[{OK}]",
     "```python\n" + OK + "\n```",
     "```json " + OK + " ```",
+    "```json5\n" + OK + "\n```",
+    "``` json js\n" + OK + "\n```",
     "",
     " \n\t",
     # 잘린 응답
@@ -272,7 +297,7 @@ def test_braces_and_quotes_inside_result_strings_are_kept():
     '{"a":' * 5000 + INNER + "}" * 5000,
     "```json\n" + "[" * 5000 + INNER + "]" * 5000 + "\n```",
 ], ids=["review1-nested-example", "review2-link-with-inch-mark", "review3-array-with-bracket-string", "review3-link-title-with-comma",
-        "review3-unquoted-key", "text-before", "braces-before", "array", "other-language-block", "one-line-block", "empty", "blank",
+        "review3-unquoted-key", "text-before", "braces-before", "array", "other-language-block", "one-line-block", "json5-block", "two-words-language", "empty", "blank",
         "cut-code-block", "cut-object-in-closed-block", "cut-object", "cut-outer", "cut-outer-in-block", "too-deep", "too-deep-in-block"])
 def test_anything_but_a_result_at_the_start_is_dropped(caplog, text):
     assert place_info.parse(text, SRC, "attraction") == place_info._not_found()

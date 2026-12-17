@@ -40,6 +40,8 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KO = dict(zip(DAYS, "월화수목금토일"))
 _HOURS = re.compile(r"^(\d{1,2}):(\d{2})\s*[-~–]\s*(\d{1,2}):(\d{2})$")
 _PRICE = re.compile(r"^[\d,]{3,9}원$")
+# 코드 블록의 줄 경계. LF·CRLF·CR만 같게 본다. splitlines는 JSON 문자열 안에 그대로 올 수 있는 U+2028·U+0085에서도 줄을 나눠 정상 값을 깨뜨린다.
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 # 결과를 쓰지 못한 이유. 로그에는 이 이름만 남긴다. 뜻은 backend/README.md에 적는다.
 NO_JSON = "no_json"
@@ -202,23 +204,34 @@ def _drop(reason: str) -> dict:
     return _not_found()
 
 
+def _unique_keys(pairs: list[tuple]) -> dict:
+    """JSON 객체 해석 정책: 어느 깊이에서든 키가 중복되면 어느 값이 맞는지 알 수 없으므로 해석 실패로 본다."""
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+_DECODER = json.JSONDecoder(object_pairs_hook=_unique_keys)
+
+
 def _first_json(text: str) -> dict | None:
     """프롬프트가 정한 자리, 곧 응답의 맨 앞에 있는 JSON 객체 하나만 읽는다. 다른 자리는 찾지 않는다.
-    - 맨 앞이 ``` 또는 ```json 코드 블록이면 닫는 ``` 줄까지의 내용 전체를 JSON으로 읽는다. 닫는 줄이 없으면(잘림) 버린다.
+    - 맨 앞이 ``` 또는 ```json(언어 표시의 앞뒤 공백·대소문자 무시) 코드 블록이면 닫는 ``` 줄까지의 내용 전체를 JSON으로 읽는다. 닫는 줄이 없으면(잘림) 버린다.
     - 맨 앞이 {이면 그 자리에서 객체 하나를 읽는다. 뒤에 붙은 출처 인용 등은 보지 않는다.
-    최상위 객체 하나만 읽으므로 중첩·배열 안의 값이 결과가 되지 않는다. "found"가 없거나 해석에 실패하면 None."""
+    최상위 객체 하나만 읽으므로 중첩·배열 안의 값이 결과가 되지 않는다. "found"가 없거나 해석에 실패하면(중복 키 포함) None."""
     text = (text or "").strip()
     try:
         if text.startswith("```"):
-            first, *lines = text.split("\n")
-            if first.strip().lower() not in ("```", "```json"):
+            first, *lines = _LINE_BREAK.split(text)
+            if first[3:].strip(" \t").lower() not in ("", "json"):
                 return None
             end = next((i for i, line in enumerate(lines) if line.strip() == "```"), None)
             if end is None:
                 return None
-            data = json.loads("\n".join(lines[:end]))
+            data = _DECODER.decode("\n".join(lines[:end]))
         elif text.startswith("{"):
-            data, _ = json.JSONDecoder().raw_decode(text)
+            data, _ = _DECODER.raw_decode(text)
         else:
             return None
     except (ValueError, RecursionError):
