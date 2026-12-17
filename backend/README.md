@@ -52,7 +52,7 @@ cp .env.example .env                                   # 키를 채운다
 
 | 이유 | 뜻 |
 |---|---|
-| `no_json` | 응답 글의 맨 바깥에 `found`가 있는 JSON 객체가 없음(빈 글, 깨지거나 잘린 JSON, 다른 객체나 배열 안에만 있는 경우 포함) |
+| `no_json` | 응답 글의 맨 바깥에 `found`가 있는 JSON 객체가 없음(빈 글, 깨지거나 잘린 JSON, 다른 객체나 배열 안에만 있는 경우 포함). 닫히지 않은 괄호 글과 같은 줄에 JSON이 이어지는 것처럼 안쪽인지 구별하기 어려운 경우도 여기에 들어감 |
 | `found_not_true` | 모델이 정보를 확인하지 못했다고 답함 |
 | `no_citation` | 응답에 출처 인용(`url_citation`)이 없음 |
 | `no_https_citation` | 인용은 있으나 https 주소가 없음 |

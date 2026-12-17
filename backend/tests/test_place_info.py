@@ -239,7 +239,18 @@ INNER = '{"found": true, "weekly_hours": {"mon": "24h"}}'
     f'{{"example": {INNER},}}\n',
     '{"note": "닫는 } 괄호와 \\" 따옴표 {"}\n',
     '[안내](https://example.com/a) "인용" {장소}\n',
-], ids=["nested", "array", "array-in-object", "nested-in-text-braces", "nested-in-broken-json", "braces-in-string", "link-and-quotes"])
+    '[12" Pizza menu](https://example.com/menu)\n\n',
+    '[메뉴 [12" 피자]](https://example.com/menu)\n',
+    '[["대표" 메뉴]](https://example.com/menu)\n',
+    '["대표" 메뉴 12"](https://example.com/menu) ',
+    '출처 [1], [[2]](https://example.com/a), {{장소}}: ',
+    '[참고: 닫히지 않은 글\n',
+    '{참고: 12" 피자\n[안내](https://example.com/a)\n',
+    f'{{예시 {INNER}\n',
+    f'{{예시\n{INNER}\n}}\n',
+], ids=["nested", "array", "array-in-object", "nested-in-text-braces", "nested-in-broken-json", "braces-in-string", "link-and-quotes",
+        "link-with-inch-mark", "link-with-brackets-and-inch-mark", "double-bracket-link", "link-starting-with-quote", "footnotes-and-template",
+        "unclosed-text-bracket", "unclosed-text-brace", "nested-in-unclosed-text", "nested-in-multiline-text-braces"])
 def test_top_level_result_is_read_after_other_brackets(before):
     info = place_info.parse(before + OK, SRC, "attraction")
     assert info["status"] == "found" and info["weekly_hours"]["mon"] == "09:00-18:00"
@@ -261,10 +272,38 @@ def test_braces_and_quotes_inside_result_strings_are_kept():
     f'{{"example": ]{INNER}}}',
     f'{{"note": "닫히지 않은 글, "example": {INNER}}}',
     "[" * 5000 + INNER + "]" * 5000,
-], ids=["nested-only", "cut-outer", "cut-outer-then-result", "array-only", "cut-array", "cut-array-in-object", "mismatched", "unclosed-string", "too-deep"])
+    "[" * 5000 + INNER,
+    f'["설명", {INNER}',
+    f'[[{INNER}',
+    f'{{{{"example": {INNER}',
+    f'{{예시 {INNER}}}',
+    f'{{예시\n{INNER}\n}}',
+    f'{{예시 {INNER}',
+    f'{{예시\n{INNER}\n{OK}',
+    f'{{"note": "12" 피자 }}", "example": {INNER},}}',
+    f'[\n  [\n    {INNER}\n  ],\n  {INNER}\n',
+    f'{{example:\n  {INNER}',
+], ids=["nested-only", "cut-outer", "cut-outer-then-result", "array-only", "cut-array", "cut-array-in-object", "mismatched", "unclosed-string", "too-deep",
+        "cut-deep", "cut-array-after-text", "cut-nested-array", "cut-in-double-brace", "text-braces", "multiline-text-braces", "unclosed-text-same-line",
+        "unclosed-text-two-results", "unescaped-quote", "cut-array-of-arrays", "cut-unquoted-key"])
 def test_nested_result_is_never_used(caplog, text):
     assert place_info.parse(text, SRC, "attraction") == place_info._not_found()
     assert drops(caplog) == ["no_json"]
+
+
+def test_result_cut_at_any_position_never_exposes_nested_value():
+    outer = json.dumps({"note": '괄호 } 와 " 따옴표', "examples": [1, "글", [json.loads(INNER)]], "example": json.loads(INNER), "menu": []}, ensure_ascii=False, indent=2)
+    for text in (outer, f"[안내 12\"](https://example.com/a)\n```json\n{outer}\n```"):
+        assert all(place_info._first_json(text[:end]) is None for end in range(len(text) + 1))
+
+
+def test_menu_after_link_with_inch_mark_is_found_through_the_sdk(api, caplog):
+    """링크 글의 인치 표시를 JSON 문자열의 시작으로 읽지 않는다."""
+    part = message(api["response"])
+    part["text"] = '[12" Pizza menu](https://example.com/menu)\n\n```json\n{"found":true,"menu":[{"name":"Pizza","price":null}]}\n```'
+    part["annotations"][0].update(start_index=0, end_index=42, url="https://example.com/menu")
+    info = lookup("restaurant")
+    assert info["status"] == "found" and info["menu"] == [{"name": "Pizza", "price": None}] and drops(caplog) == []
 
 
 @pytest.mark.parametrize("text, sources, reason", [
