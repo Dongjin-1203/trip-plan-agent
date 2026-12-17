@@ -1,0 +1,2410 @@
+{
+ "_note": [
+  "US-05 평가용 고정 조회 자료다. 모든 값은 평가를 위해 직접 쓴 가상의 값이며 실제 운영시간·가격·예보가 아니다.",
+  "카카오·Open-Meteo·마이리얼트립 응답의 구조만 따랐고, 실제 응답을 저장한 것이 아니다. 장소 ID·지도 링크·숙소 gid·출처 URL도 가상이다.",
+  "_eval_fictional=true인 장소와 모든 숙소는 존재하지 않는 가상의 이름이다(모델에 '가상'이라는 말이 보이지 않게 이름에는 붙이지 않았다). 이름이 실제인 관광지도 주소·시간·휴무 값은 가상이다.",
+  "여기에 없는 지역·종류·장소를 조회하면 네트워크로 나가지 않고 '결과 없음'을 돌려주며 실행 기록에 '준비되지 않은 조회'로 남는다."
+ ],
+ "version": "2026-12-18.1",
+ "kakao": {
+  "regions": [
+   {
+    "names": [
+     "경주시",
+     "경주",
+     "경북 경주"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910001",
+     "place_name": "경주시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "경북 경주시",
+     "road_address_name": "경북 경주시",
+     "x": "129.224700",
+     "y": "35.856200",
+     "place_url": "http://place.map.kakao.com/910001",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910011",
+        "place_name": "국립경주박물관",
+        "category_name": "문화,예술 > 문화시설 > 박물관",
+        "category_group_code": "CT1",
+        "category_group_name": "문화시설",
+        "phone": "",
+        "address_name": "경북 경주시 일정로 일대",
+        "road_address_name": "경북 경주시 일정로 일대",
+        "x": "129.228300",
+        "y": "35.829700",
+        "place_url": "http://place.map.kakao.com/910011",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910012",
+        "place_name": "경주 실내 놀이체험관",
+        "category_name": "여행 > 체험 > 실내놀이터",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 경주시 보문로 505",
+        "road_address_name": "경북 경주시 보문로 505",
+        "x": "129.283000",
+        "y": "35.841000",
+        "place_url": "http://place.map.kakao.com/910012",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910007",
+        "place_name": "보문 들밥집",
+        "category_name": "음식점 > 한식",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "경북 경주시 보문로 101",
+        "road_address_name": "경북 경주시 보문로 101",
+        "x": "129.280100",
+        "y": "35.840100",
+        "place_url": "http://place.map.kakao.com/910007",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910008",
+        "place_name": "황남 칼국수",
+        "category_name": "음식점 > 한식 > 국수",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "경북 경주시 포석로 202",
+        "road_address_name": "경북 경주시 포석로 202",
+        "x": "129.211000",
+        "y": "35.837000",
+        "place_url": "http://place.map.kakao.com/910008",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910009",
+        "place_name": "첨성 한정식",
+        "category_name": "음식점 > 한식 > 한정식",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "경북 경주시 첨성로 303",
+        "road_address_name": "경북 경주시 첨성로 303",
+        "x": "129.218000",
+        "y": "35.835500",
+        "place_url": "http://place.map.kakao.com/910009",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910010",
+        "place_name": "월지 찻집",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "경북 경주시 원화로 404",
+        "road_address_name": "경북 경주시 원화로 404",
+        "x": "129.226000",
+        "y": "35.835000",
+        "place_url": "http://place.map.kakao.com/910010",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910002",
+        "place_name": "경주보문관광단지",
+        "category_name": "여행 > 관광,명소 > 관광단지",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 경주시 보문로 일대",
+        "road_address_name": "경북 경주시 보문로 일대",
+        "x": "129.284300",
+        "y": "35.843000",
+        "place_url": "http://place.map.kakao.com/910002",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910003",
+        "place_name": "경주 황리단길",
+        "category_name": "여행 > 관광,명소 > 테마거리",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 경주시 포석로 일대",
+        "road_address_name": "경북 경주시 포석로 일대",
+        "x": "129.209900",
+        "y": "35.837400",
+        "place_url": "http://place.map.kakao.com/910003",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910004",
+        "place_name": "동궁과월지",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 경주시 원화로 일대",
+        "road_address_name": "경북 경주시 원화로 일대",
+        "x": "129.227000",
+        "y": "35.834800",
+        "place_url": "http://place.map.kakao.com/910004",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910005",
+        "place_name": "경주월드",
+        "category_name": "여행 > 관광,명소 > 테마파크",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 경주시 보문로 일대",
+        "road_address_name": "경북 경주시 보문로 일대",
+        "x": "129.282100",
+        "y": "35.836300",
+        "place_url": "http://place.map.kakao.com/910005",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910006",
+        "place_name": "첨성대",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 경주시 인왕동 일대",
+        "road_address_name": "경북 경주시 인왕동 일대",
+        "x": "129.219000",
+        "y": "35.834700",
+        "place_url": "http://place.map.kakao.com/910006",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "names": [
+     "전주시",
+     "전주",
+     "전북 전주"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910013",
+     "place_name": "전주시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "전북특별자치도 전주시",
+     "road_address_name": "전북특별자치도 전주시",
+     "x": "127.148000",
+     "y": "35.824200",
+     "place_url": "http://place.map.kakao.com/910013",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910016",
+        "place_name": "전주 공예 전시관",
+        "category_name": "문화,예술 > 문화시설 > 전시관",
+        "category_group_code": "CT1",
+        "category_group_name": "문화시설",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 공예로 1",
+        "road_address_name": "전북특별자치도 전주시 완산구 공예로 1",
+        "x": "127.151000",
+        "y": "35.816000",
+        "place_url": "http://place.map.kakao.com/910016",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910019",
+        "place_name": "한옥 비빔밥집",
+        "category_name": "음식점 > 한식 > 비빔밥",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 은행로 11",
+        "road_address_name": "전북특별자치도 전주시 완산구 은행로 11",
+        "x": "127.152500",
+        "y": "35.814800",
+        "place_url": "http://place.map.kakao.com/910019",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910020",
+        "place_name": "남부시장 국밥",
+        "category_name": "음식점 > 한식 > 국밥",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 풍남문로 22",
+        "road_address_name": "전북특별자치도 전주시 완산구 풍남문로 22",
+        "x": "127.147000",
+        "y": "35.812000",
+        "place_url": "http://place.map.kakao.com/910020",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910021",
+        "place_name": "객사 칼국수",
+        "category_name": "음식점 > 한식 > 국수",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 객사길 33",
+        "road_address_name": "전북특별자치도 전주시 완산구 객사길 33",
+        "x": "127.143000",
+        "y": "35.819000",
+        "place_url": "http://place.map.kakao.com/910021",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910022",
+        "place_name": "한옥 다방",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 향교길 44",
+        "road_address_name": "전북특별자치도 전주시 완산구 향교길 44",
+        "x": "127.154000",
+        "y": "35.814000",
+        "place_url": "http://place.map.kakao.com/910022",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910014",
+        "place_name": "전주한옥마을",
+        "category_name": "여행 > 관광,명소 > 한옥마을",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 기린대로 일대",
+        "road_address_name": "전북특별자치도 전주시 완산구 기린대로 일대",
+        "x": "127.153000",
+        "y": "35.815000",
+        "place_url": "http://place.map.kakao.com/910014",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910015",
+        "place_name": "경기전",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 태조로 일대",
+        "road_address_name": "전북특별자치도 전주시 완산구 태조로 일대",
+        "x": "127.149700",
+        "y": "35.815200",
+        "place_url": "http://place.map.kakao.com/910015",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910016",
+        "place_name": "전주 공예 전시관",
+        "category_name": "문화,예술 > 문화시설 > 전시관",
+        "category_group_code": "CT1",
+        "category_group_name": "문화시설",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 공예로 1",
+        "road_address_name": "전북특별자치도 전주시 완산구 공예로 1",
+        "x": "127.151000",
+        "y": "35.816000",
+        "place_url": "http://place.map.kakao.com/910016",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910017",
+        "place_name": "오목대",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 기린대로 일대",
+        "road_address_name": "전북특별자치도 전주시 완산구 기린대로 일대",
+        "x": "127.155600",
+        "y": "35.813900",
+        "place_url": "http://place.map.kakao.com/910017",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910018",
+        "place_name": "전동성당",
+        "category_name": "여행 > 관광,명소 > 성당",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전북특별자치도 전주시 완산구 태조로 일대",
+        "road_address_name": "전북특별자치도 전주시 완산구 태조로 일대",
+        "x": "127.149400",
+        "y": "35.813300",
+        "place_url": "http://place.map.kakao.com/910018",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "names": [
+     "강릉시",
+     "강릉",
+     "강원 강릉"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910024",
+     "place_name": "강릉시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "강원특별자치도 강릉시",
+     "road_address_name": "강원특별자치도 강릉시",
+     "x": "128.876100",
+     "y": "37.751900",
+     "place_url": "http://place.map.kakao.com/910024",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910034",
+        "place_name": "강릉 해양 전시관",
+        "category_name": "문화,예술 > 문화시설 > 전시관",
+        "category_group_code": "CT1",
+        "category_group_name": "문화시설",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 해안로 99",
+        "road_address_name": "강원특별자치도 강릉시 해안로 99",
+        "x": "128.920000",
+        "y": "37.780000",
+        "place_url": "http://place.map.kakao.com/910034",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910030",
+        "place_name": "초당 순두부집",
+        "category_name": "음식점 > 한식 > 두부",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 초당순두부길 55",
+        "road_address_name": "강원특별자치도 강릉시 초당순두부길 55",
+        "x": "128.915000",
+        "y": "37.791000",
+        "place_url": "http://place.map.kakao.com/910030",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910031",
+        "place_name": "경포 물회",
+        "category_name": "음식점 > 한식 > 해산물",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 창해로 66",
+        "road_address_name": "강원특별자치도 강릉시 창해로 66",
+        "x": "128.907000",
+        "y": "37.804000",
+        "place_url": "http://place.map.kakao.com/910031",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910032",
+        "place_name": "중앙시장 장칼국수",
+        "category_name": "음식점 > 한식 > 국수",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 금성로 77",
+        "road_address_name": "강원특별자치도 강릉시 금성로 77",
+        "x": "128.899000",
+        "y": "37.754500",
+        "place_url": "http://place.map.kakao.com/910032",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910033",
+        "place_name": "안목 바다 카페",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 창해로 88",
+        "road_address_name": "강원특별자치도 강릉시 창해로 88",
+        "x": "128.947000",
+        "y": "37.772200",
+        "place_url": "http://place.map.kakao.com/910033",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910025",
+        "place_name": "경포해변",
+        "category_name": "여행 > 관광,명소 > 해수욕장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 창해로 일대",
+        "road_address_name": "강원특별자치도 강릉시 창해로 일대",
+        "x": "128.908300",
+        "y": "37.805500",
+        "place_url": "http://place.map.kakao.com/910025",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910026",
+        "place_name": "안목해변 커피거리",
+        "category_name": "여행 > 관광,명소 > 테마거리",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 창해로 일대",
+        "road_address_name": "강원특별자치도 강릉시 창해로 일대",
+        "x": "128.947800",
+        "y": "37.772000",
+        "place_url": "http://place.map.kakao.com/910026",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910027",
+        "place_name": "오죽헌",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 율곡로 일대",
+        "road_address_name": "강원특별자치도 강릉시 율곡로 일대",
+        "x": "128.878300",
+        "y": "37.779200",
+        "place_url": "http://place.map.kakao.com/910027",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910028",
+        "place_name": "주문진항",
+        "category_name": "여행 > 관광,명소 > 항구",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 주문진읍 일대",
+        "road_address_name": "강원특별자치도 강릉시 주문진읍 일대",
+        "x": "128.829500",
+        "y": "37.893500",
+        "place_url": "http://place.map.kakao.com/910028",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910029",
+        "place_name": "강릉 중앙시장",
+        "category_name": "여행 > 관광,명소 > 시장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 강릉시 금성로 일대",
+        "road_address_name": "강원특별자치도 강릉시 금성로 일대",
+        "x": "128.899400",
+        "y": "37.754200",
+        "place_url": "http://place.map.kakao.com/910029",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "names": [
+     "부산광역시",
+     "부산",
+     "부산시"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910035",
+     "place_name": "부산광역시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "부산광역시",
+     "road_address_name": "부산광역시",
+     "x": "129.075600",
+     "y": "35.179600",
+     "place_url": "http://place.map.kakao.com/910035",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910040",
+        "place_name": "부산 어린이 해양 체험관",
+        "category_name": "여행 > 체험 > 어린이체험관",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "부산광역시 해운대구 체험로 1",
+        "road_address_name": "부산광역시 해운대구 체험로 1",
+        "x": "129.150000",
+        "y": "35.160000",
+        "place_url": "http://place.map.kakao.com/910040",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910041",
+        "place_name": "해운대 돼지국밥",
+        "category_name": "음식점 > 한식 > 국밥",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "부산광역시 해운대구 구남로 12",
+        "road_address_name": "부산광역시 해운대구 구남로 12",
+        "x": "129.159000",
+        "y": "35.163000",
+        "place_url": "http://place.map.kakao.com/910041",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910042",
+        "place_name": "광안 횟집",
+        "category_name": "음식점 > 한식 > 회",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "부산광역시 수영구 광안해변로 23",
+        "road_address_name": "부산광역시 수영구 광안해변로 23",
+        "x": "129.118000",
+        "y": "35.153500",
+        "place_url": "http://place.map.kakao.com/910042",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910043",
+        "place_name": "남포 밀면",
+        "category_name": "음식점 > 한식 > 냉면",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "부산광역시 중구 광복로 34",
+        "road_address_name": "부산광역시 중구 광복로 34",
+        "x": "129.030000",
+        "y": "35.099000",
+        "place_url": "http://place.map.kakao.com/910043",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910044",
+        "place_name": "광안 바다뷰 카페",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "부산광역시 수영구 광안해변로 45",
+        "road_address_name": "부산광역시 수영구 광안해변로 45",
+        "x": "129.119000",
+        "y": "35.154000",
+        "place_url": "http://place.map.kakao.com/910044",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910036",
+        "place_name": "해운대해수욕장",
+        "category_name": "여행 > 관광,명소 > 해수욕장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "부산광역시 해운대구 해운대해변로 일대",
+        "road_address_name": "부산광역시 해운대구 해운대해변로 일대",
+        "x": "129.160400",
+        "y": "35.158700",
+        "place_url": "http://place.map.kakao.com/910036",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910037",
+        "place_name": "감천문화마을",
+        "category_name": "여행 > 관광,명소 > 테마마을",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "부산광역시 사하구 감내2로 일대",
+        "road_address_name": "부산광역시 사하구 감내2로 일대",
+        "x": "129.010700",
+        "y": "35.097500",
+        "place_url": "http://place.map.kakao.com/910037",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910038",
+        "place_name": "태종대",
+        "category_name": "여행 > 관광,명소 > 공원",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "부산광역시 영도구 전망로 일대",
+        "road_address_name": "부산광역시 영도구 전망로 일대",
+        "x": "129.086600",
+        "y": "35.051700",
+        "place_url": "http://place.map.kakao.com/910038",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910039",
+        "place_name": "광안리해수욕장",
+        "category_name": "여행 > 관광,명소 > 해수욕장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "부산광역시 수영구 광안해변로 일대",
+        "road_address_name": "부산광역시 수영구 광안해변로 일대",
+        "x": "129.118700",
+        "y": "35.153200",
+        "place_url": "http://place.map.kakao.com/910039",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910040",
+        "place_name": "부산 어린이 해양 체험관",
+        "category_name": "여행 > 체험 > 어린이체험관",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "부산광역시 해운대구 체험로 1",
+        "road_address_name": "부산광역시 해운대구 체험로 1",
+        "x": "129.150000",
+        "y": "35.160000",
+        "place_url": "http://place.map.kakao.com/910040",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "names": [
+     "속초시",
+     "속초",
+     "강원 속초"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910046",
+     "place_name": "속초시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "강원특별자치도 속초시",
+     "road_address_name": "강원특별자치도 속초시",
+     "x": "128.591800",
+     "y": "38.207000",
+     "place_url": "http://place.map.kakao.com/910046",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910056",
+        "place_name": "속초 등대 전시관",
+        "category_name": "문화,예술 > 문화시설 > 전시관",
+        "category_group_code": "CT1",
+        "category_group_name": "문화시설",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 영금정로 505",
+        "road_address_name": "강원특별자치도 속초시 영금정로 505",
+        "x": "128.601000",
+        "y": "38.212500",
+        "place_url": "http://place.map.kakao.com/910056",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910052",
+        "place_name": "아바이 순대집",
+        "category_name": "음식점 > 한식 > 순대",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 청호로 101",
+        "road_address_name": "강원특별자치도 속초시 청호로 101",
+        "x": "128.595500",
+        "y": "38.201000",
+        "place_url": "http://place.map.kakao.com/910052",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910053",
+        "place_name": "동명항 회센터",
+        "category_name": "음식점 > 한식 > 회",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 영금정로 202",
+        "road_address_name": "강원특별자치도 속초시 영금정로 202",
+        "x": "128.600000",
+        "y": "38.211500",
+        "place_url": "http://place.map.kakao.com/910053",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910054",
+        "place_name": "속초 물곰탕",
+        "category_name": "음식점 > 한식 > 탕",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 중앙로 303",
+        "road_address_name": "강원특별자치도 속초시 중앙로 303",
+        "x": "128.591000",
+        "y": "38.204000",
+        "place_url": "http://place.map.kakao.com/910054",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910055",
+        "place_name": "영랑호 숲 카페",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 영랑호반길 404",
+        "road_address_name": "강원특별자치도 속초시 영랑호반길 404",
+        "x": "128.588500",
+        "y": "38.219000",
+        "place_url": "http://place.map.kakao.com/910055",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910047",
+        "place_name": "영금정",
+        "category_name": "여행 > 관광,명소 > 정자",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 영금정로 일대",
+        "road_address_name": "강원특별자치도 속초시 영금정로 일대",
+        "x": "128.601300",
+        "y": "38.212200",
+        "place_url": "http://place.map.kakao.com/910047",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910048",
+        "place_name": "속초해수욕장",
+        "category_name": "여행 > 관광,명소 > 해수욕장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 해오름로 일대",
+        "road_address_name": "강원특별자치도 속초시 해오름로 일대",
+        "x": "128.602900",
+        "y": "38.190600",
+        "place_url": "http://place.map.kakao.com/910048",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910049",
+        "place_name": "아바이마을",
+        "category_name": "여행 > 관광,명소 > 테마마을",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 청호로 일대",
+        "road_address_name": "강원특별자치도 속초시 청호로 일대",
+        "x": "128.595100",
+        "y": "38.201100",
+        "place_url": "http://place.map.kakao.com/910049",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910050",
+        "place_name": "영랑호",
+        "category_name": "여행 > 관광,명소 > 호수",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 영랑호반길 일대",
+        "road_address_name": "강원특별자치도 속초시 영랑호반길 일대",
+        "x": "128.588000",
+        "y": "38.219500",
+        "place_url": "http://place.map.kakao.com/910050",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910051",
+        "place_name": "속초관광수산시장",
+        "category_name": "여행 > 관광,명소 > 시장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "강원특별자치도 속초시 중앙로 일대",
+        "road_address_name": "강원특별자치도 속초시 중앙로 일대",
+        "x": "128.590500",
+        "y": "38.204500",
+        "place_url": "http://place.map.kakao.com/910051",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "names": [
+     "안동시",
+     "안동",
+     "경북 안동"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910057",
+     "place_name": "안동시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "경북 안동시",
+     "road_address_name": "경북 안동시",
+     "x": "128.729400",
+     "y": "36.568400",
+     "place_url": "http://place.map.kakao.com/910057",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910067",
+        "place_name": "안동 탈 전시관",
+        "category_name": "문화,예술 > 문화시설 > 전시관",
+        "category_group_code": "CT1",
+        "category_group_name": "문화시설",
+        "phone": "",
+        "address_name": "경북 안동시 풍천면 55",
+        "road_address_name": "경북 안동시 풍천면 55",
+        "x": "128.525000",
+        "y": "36.542000",
+        "place_url": "http://place.map.kakao.com/910067",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910063",
+        "place_name": "구시장 찜닭골목 식당",
+        "category_name": "음식점 > 한식 > 찜닭",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "경북 안동시 중앙시장길 11",
+        "road_address_name": "경북 안동시 중앙시장길 11",
+        "x": "128.730200",
+        "y": "36.565200",
+        "place_url": "http://place.map.kakao.com/910063",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910064",
+        "place_name": "하회 헛제사밥",
+        "category_name": "음식점 > 한식",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "경북 안동시 풍천면 하회길 22",
+        "road_address_name": "경북 안동시 풍천면 하회길 22",
+        "x": "128.520000",
+        "y": "36.540000",
+        "place_url": "http://place.map.kakao.com/910064",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910065",
+        "place_name": "월영교 간고등어",
+        "category_name": "음식점 > 한식 > 생선구이",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "경북 안동시 상아동 33",
+        "road_address_name": "경북 안동시 상아동 33",
+        "x": "128.767000",
+        "y": "36.576000",
+        "place_url": "http://place.map.kakao.com/910065",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910066",
+        "place_name": "월영교 카페",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "경북 안동시 상아동 44",
+        "road_address_name": "경북 안동시 상아동 44",
+        "x": "128.768500",
+        "y": "36.576500",
+        "place_url": "http://place.map.kakao.com/910066",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910058",
+        "place_name": "안동하회마을",
+        "category_name": "여행 > 관광,명소 > 민속마을",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 안동시 풍천면 일대",
+        "road_address_name": "경북 안동시 풍천면 일대",
+        "x": "128.518000",
+        "y": "36.539300",
+        "place_url": "http://place.map.kakao.com/910058",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910059",
+        "place_name": "도산서원",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 안동시 도산면 일대",
+        "road_address_name": "경북 안동시 도산면 일대",
+        "x": "128.845000",
+        "y": "36.727000",
+        "place_url": "http://place.map.kakao.com/910059",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910060",
+        "place_name": "월영교",
+        "category_name": "여행 > 관광,명소 > 다리",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 안동시 상아동 일대",
+        "road_address_name": "경북 안동시 상아동 일대",
+        "x": "128.768000",
+        "y": "36.576300",
+        "place_url": "http://place.map.kakao.com/910060",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910061",
+        "place_name": "병산서원",
+        "category_name": "여행 > 관광,명소 > 문화유적",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 안동시 풍천면 일대",
+        "road_address_name": "경북 안동시 풍천면 일대",
+        "x": "128.553000",
+        "y": "36.539000",
+        "place_url": "http://place.map.kakao.com/910061",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910062",
+        "place_name": "안동 구시장",
+        "category_name": "여행 > 관광,명소 > 시장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "경북 안동시 중앙시장길 일대",
+        "road_address_name": "경북 안동시 중앙시장길 일대",
+        "x": "128.730000",
+        "y": "36.565000",
+        "place_url": "http://place.map.kakao.com/910062",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "names": [
+     "여수시",
+     "여수",
+     "전남 여수"
+    ],
+    "center": {
+     "_eval_fictional": false,
+     "id": "910068",
+     "place_name": "여수시",
+     "category_name": "지명 > 행정구역",
+     "category_group_code": "",
+     "category_group_name": "",
+     "phone": "",
+     "address_name": "전남 여수시",
+     "road_address_name": "전남 여수시",
+     "x": "127.662200",
+     "y": "34.760400",
+     "place_url": "http://place.map.kakao.com/910068",
+     "distance": ""
+    },
+    "categories": [
+     {
+      "label": "실내",
+      "keywords": [
+       "실내",
+       "박물관",
+       "전시",
+       "미술관",
+       "아쿠아리움",
+       "과학관",
+       "비 오는",
+       "우천"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910073",
+        "place_name": "여수 아쿠아 체험관",
+        "category_name": "여행 > 체험 > 아쿠아리움",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전남 여수시 오동도로 1",
+        "road_address_name": "전남 여수시 오동도로 1",
+        "x": "127.764000",
+        "y": "34.746000",
+        "place_url": "http://place.map.kakao.com/910073",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "음식점",
+      "keywords": [
+       "맛집",
+       "식당",
+       "음식",
+       "밥",
+       "한식",
+       "점심",
+       "저녁",
+       "아침",
+       "횟집",
+       "해산물",
+       "먹거리",
+       "국밥",
+       "레스토랑",
+       "분식"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910074",
+        "place_name": "여수 게장백반",
+        "category_name": "음식점 > 한식 > 게장",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "전남 여수시 봉산남3길 11",
+        "road_address_name": "전남 여수시 봉산남3길 11",
+        "x": "127.730000",
+        "y": "34.735000",
+        "place_url": "http://place.map.kakao.com/910074",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910075",
+        "place_name": "낭만포차 해물집",
+        "category_name": "음식점 > 한식 > 해산물",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "전남 여수시 하멜로 22",
+        "road_address_name": "전남 여수시 하멜로 22",
+        "x": "127.738000",
+        "y": "34.739000",
+        "place_url": "http://place.map.kakao.com/910075",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910076",
+        "place_name": "돌산 갓김치 정식",
+        "category_name": "음식점 > 한식",
+        "category_group_code": "FD6",
+        "category_group_name": "음식점",
+        "phone": "",
+        "address_name": "전남 여수시 돌산읍 33",
+        "road_address_name": "전남 여수시 돌산읍 33",
+        "x": "127.750000",
+        "y": "34.730000",
+        "place_url": "http://place.map.kakao.com/910076",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "카페",
+      "keywords": [
+       "카페",
+       "디저트",
+       "베이커리",
+       "빵"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": true,
+        "id": "910077",
+        "place_name": "오동도 전망 카페",
+        "category_name": "음식점 > 카페",
+        "category_group_code": "CE7",
+        "category_group_name": "카페",
+        "phone": "",
+        "address_name": "전남 여수시 오동도로 44",
+        "road_address_name": "전남 여수시 오동도로 44",
+        "x": "127.765000",
+        "y": "34.745000",
+        "place_url": "http://place.map.kakao.com/910077",
+        "distance": ""
+       }
+      ]
+     },
+     {
+      "label": "관광지",
+      "keywords": [
+       "관광",
+       "명소",
+       "가볼",
+       "여행지",
+       "볼거리",
+       "놀거리",
+       "명승",
+       "유적",
+       "체험",
+       "가족",
+       "아이",
+       "산책",
+       "공원",
+       "해변",
+       "바다",
+       "야경",
+       "전통",
+       "문화"
+      ],
+      "documents": [
+       {
+        "_eval_fictional": false,
+        "id": "910069",
+        "place_name": "오동도",
+        "category_name": "여행 > 관광,명소 > 섬",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전남 여수시 수정동 일대",
+        "road_address_name": "전남 여수시 수정동 일대",
+        "x": "127.766800",
+        "y": "34.744800",
+        "place_url": "http://place.map.kakao.com/910069",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910070",
+        "place_name": "여수 해상케이블카",
+        "category_name": "여행 > 관광,명소 > 케이블카",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전남 여수시 돌산읍 일대",
+        "road_address_name": "전남 여수시 돌산읍 일대",
+        "x": "127.747300",
+        "y": "34.738700",
+        "place_url": "http://place.map.kakao.com/910070",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910071",
+        "place_name": "향일암",
+        "category_name": "여행 > 관광,명소 > 사찰",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전남 여수시 돌산읍 일대",
+        "road_address_name": "전남 여수시 돌산읍 일대",
+        "x": "127.803400",
+        "y": "34.591500",
+        "place_url": "http://place.map.kakao.com/910071",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": false,
+        "id": "910072",
+        "place_name": "이순신광장",
+        "category_name": "여행 > 관광,명소 > 광장",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전남 여수시 중앙동 일대",
+        "road_address_name": "전남 여수시 중앙동 일대",
+        "x": "127.736200",
+        "y": "34.740600",
+        "place_url": "http://place.map.kakao.com/910072",
+        "distance": ""
+       },
+       {
+        "_eval_fictional": true,
+        "id": "910073",
+        "place_name": "여수 아쿠아 체험관",
+        "category_name": "여행 > 체험 > 아쿠아리움",
+        "category_group_code": "AT4",
+        "category_group_name": "관광명소",
+        "phone": "",
+        "address_name": "전남 여수시 오동도로 1",
+        "road_address_name": "전남 여수시 오동도로 1",
+        "x": "127.764000",
+        "y": "34.746000",
+        "place_url": "http://place.map.kakao.com/910073",
+        "distance": ""
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "weather": {
+  "경주": {
+   "2026-12-20": [
+    6.9,
+    -0.8,
+    96
+   ]
+  },
+  "전주": {
+   "2026-12-21": [
+    5.2,
+    -3.1,
+    20
+   ]
+  },
+  "강릉": {
+   "2026-12-26": [
+    4.1,
+    -4.0,
+    10
+   ],
+   "2026-12-27": [
+    5.0,
+    -2.5,
+    10
+   ]
+  },
+  "부산": {
+   "2026-12-24": [
+    9.3,
+    2.1,
+    30
+   ],
+   "2026-12-25": [
+    10.2,
+    3.0,
+    20
+   ],
+   "2026-12-26": [
+    8.7,
+    1.5,
+    10
+   ]
+  },
+  "속초": {
+   "2026-12-27": [
+    3.5,
+    -5.2,
+    0
+   ],
+   "2026-12-28": [
+    4.0,
+    -4.1,
+    10
+   ]
+  },
+  "여수": {
+   "2026-12-26": [
+    8.0,
+    1.0,
+    60
+   ],
+   "2026-12-27": [
+    9.1,
+    2.2,
+    30
+   ],
+   "2026-12-28": [
+    9.5,
+    2.0,
+    10
+   ]
+  }
+ },
+ "stays": {
+  "강릉": [
+   {
+    "_eval_fictional": true,
+    "gid": 990001,
+    "name": "솔바람 호텔 강릉",
+    "description": "경포해변 근처.",
+    "price": "120,000원/박",
+    "additionalPrice": "120,000원/박(세금 포함)",
+    "rating": 4.5,
+    "reviewCount": "(12)",
+    "tags": [
+     "오션뷰"
+    ],
+    "thumbnailUrl": ""
+   },
+   {
+    "_eval_fictional": true,
+    "gid": 990002,
+    "name": "안목 게스트하우스",
+    "description": "안목해변 도보권.",
+    "price": "70,000원/박",
+    "additionalPrice": "70,000원/박(세금 포함)",
+    "rating": 4.2,
+    "reviewCount": "(12)",
+    "tags": [
+     "가성비"
+    ],
+    "thumbnailUrl": ""
+   }
+  ],
+  "부산": [
+   {
+    "_eval_fictional": true,
+    "gid": 990003,
+    "name": "해운대 패밀리 리조트",
+    "description": "4인 객실.",
+    "price": "180,000원/박",
+    "additionalPrice": "180,000원/박(세금 포함)",
+    "rating": 4.6,
+    "reviewCount": "(12)",
+    "tags": [
+     "가족",
+     "4인실"
+    ],
+    "thumbnailUrl": ""
+   },
+   {
+    "_eval_fictional": true,
+    "gid": 990004,
+    "name": "광안 시티 호텔",
+    "description": "2인 객실, 엑스트라베드 문의 필요.",
+    "price": "140,000원/박",
+    "additionalPrice": "140,000원/박(세금 포함)",
+    "rating": 4.3,
+    "reviewCount": "(12)",
+    "tags": [
+     "오션뷰"
+    ],
+    "thumbnailUrl": ""
+   }
+  ],
+  "속초": [
+   {
+    "_eval_fictional": true,
+    "gid": 990005,
+    "name": "영랑호 조용한 펜션",
+    "description": "최대 4인.",
+    "price": "110,000원/박",
+    "additionalPrice": "110,000원/박(세금 포함)",
+    "rating": 4.4,
+    "reviewCount": "(12)",
+    "tags": [
+     "조용한",
+     "4인실"
+    ],
+    "thumbnailUrl": ""
+   },
+   {
+    "_eval_fictional": true,
+    "gid": 990006,
+    "name": "속초항 비즈니스 호텔",
+    "description": "2인 객실.",
+    "price": "90,000원/박",
+    "additionalPrice": "90,000원/박(세금 포함)",
+    "rating": 4.0,
+    "reviewCount": "(12)",
+    "tags": [
+     "시내"
+    ],
+    "thumbnailUrl": ""
+   }
+  ],
+  "안동": [
+   {
+    "_eval_fictional": true,
+    "gid": 990007,
+    "name": "하회 한옥 스테이",
+    "description": "최대 3인.",
+    "price": "150,000원/박",
+    "additionalPrice": "150,000원/박(세금 포함)",
+    "rating": 4.7,
+    "reviewCount": "(12)",
+    "tags": [
+     "한옥",
+     "3인"
+    ],
+    "thumbnailUrl": ""
+   },
+   {
+    "_eval_fictional": true,
+    "gid": 990008,
+    "name": "안동 시내 호텔",
+    "description": "3인 객실.",
+    "price": "95,000원/박",
+    "additionalPrice": "95,000원/박(세금 포함)",
+    "rating": 4.1,
+    "reviewCount": "(12)",
+    "tags": [
+     "시내"
+    ],
+    "thumbnailUrl": ""
+   }
+  ],
+  "여수": [
+   {
+    "_eval_fictional": true,
+    "gid": 990009,
+    "name": "오동도 가족 호텔",
+    "description": "3인 객실.",
+    "price": "160,000원/박",
+    "additionalPrice": "160,000원/박(세금 포함)",
+    "rating": 4.5,
+    "reviewCount": "(12)",
+    "tags": [
+     "가족",
+     "오션뷰"
+    ],
+    "thumbnailUrl": ""
+   },
+   {
+    "_eval_fictional": true,
+    "gid": 990010,
+    "name": "돌산 바다 펜션",
+    "description": "최대 4인.",
+    "price": "130,000원/박",
+    "additionalPrice": "130,000원/박(세금 포함)",
+    "rating": 4.3,
+    "reviewCount": "(12)",
+    "tags": [
+     "바다",
+     "취사"
+    ],
+    "thumbnailUrl": ""
+   }
+  ]
+ },
+ "place_info": {
+  "경주보문관광단지": {
+   "found": false
+  },
+  "경주 황리단길": {
+   "found": false
+  },
+  "동궁과월지": {
+   "found": false
+  },
+  "경주월드": {
+   "found": false
+  },
+  "첨성대": {
+   "found": false
+  },
+  "국립경주박물관": {
+   "found": false
+  },
+  "경주 실내 놀이체험관": {
+   "found": false
+  },
+  "전주 공예 전시관": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "closed",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": "매주 월요일 휴관",
+   "sources": [
+    {
+     "title": "출처 jeonju-craft",
+     "url": "https://example.org/places/jeonju-craft"
+    }
+   ]
+  },
+  "경기전": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 gyeonggijeon",
+     "url": "https://example.org/places/gyeonggijeon"
+    }
+   ]
+  },
+  "전주한옥마을": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "24h",
+    "tue": "24h",
+    "wed": "24h",
+    "thu": "24h",
+    "fri": "24h",
+    "sat": "24h",
+    "sun": "24h"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 hanok-village",
+     "url": "https://example.org/places/hanok-village"
+    }
+   ]
+  },
+  "오목대": {
+   "found": false
+  },
+  "전동성당": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "10:00-17:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 jeondong",
+     "url": "https://example.org/places/jeondong"
+    }
+   ]
+  },
+  "오죽헌": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 ojukheon",
+     "url": "https://example.org/places/ojukheon"
+    }
+   ]
+  },
+  "강릉 중앙시장": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "08:00-20:00",
+    "sun": "08:00-20:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 gangneung-market",
+     "url": "https://example.org/places/gangneung-market"
+    }
+   ]
+  },
+  "부산 어린이 해양 체험관": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 busan-kids",
+     "url": "https://example.org/places/busan-kids"
+    }
+   ]
+  },
+  "태종대": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 taejongdae",
+     "url": "https://example.org/places/taejongdae"
+    }
+   ]
+  },
+  "속초관광수산시장": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-20:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 sokcho-market",
+     "url": "https://example.org/places/sokcho-market"
+    }
+   ]
+  },
+  "안동하회마을": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 hahoe",
+     "url": "https://example.org/places/hahoe"
+    }
+   ]
+  },
+  "도산서원": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 dosan",
+     "url": "https://example.org/places/dosan"
+    }
+   ]
+  },
+  "여수 해상케이블카": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "sources": [
+    {
+     "title": "출처 yeosu-cable",
+     "url": "https://example.org/places/yeosu-cable"
+    }
+   ]
+  },
+  "보문 들밥집": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "들밥 정식",
+     "price": "13,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-10",
+     "url": "https://example.org/places/menu-10"
+    }
+   ]
+  },
+  "한옥 비빔밥집": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "전주비빔밥",
+     "price": "12,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-25",
+     "url": "https://example.org/places/menu-25"
+    }
+   ]
+  },
+  "초당 순두부집": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "순두부 정식",
+     "price": "11,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-23",
+     "url": "https://example.org/places/menu-23"
+    }
+   ]
+  },
+  "해운대 돼지국밥": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "돼지국밥",
+     "price": "10,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-26",
+     "url": "https://example.org/places/menu-26"
+    }
+   ]
+  },
+  "아바이 순대집": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "아바이순대",
+     "price": "15,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-13",
+     "url": "https://example.org/places/menu-13"
+    }
+   ]
+  },
+  "구시장 찜닭골목 식당": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "안동찜닭(중)",
+     "price": "30,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-6",
+     "url": "https://example.org/places/menu-6"
+    }
+   ]
+  },
+  "여수 게장백반": {
+   "found": true,
+   "weekly_hours": {
+    "mon": "09:00-18:00",
+    "tue": "09:00-18:00",
+    "wed": "09:00-18:00",
+    "thu": "09:00-18:00",
+    "fri": "09:00-18:00",
+    "sat": "09:00-18:00",
+    "sun": "09:00-18:00"
+   },
+   "closed_note": null,
+   "menu": [
+    {
+     "name": "게장백반",
+     "price": "14,000원"
+    }
+   ],
+   "sources": [
+    {
+     "title": "출처 menu-15",
+     "url": "https://example.org/places/menu-15"
+    }
+   ]
+  }
+ }
+}
