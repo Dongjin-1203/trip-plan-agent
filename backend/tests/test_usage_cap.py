@@ -511,8 +511,11 @@ def provider(monkeypatch):
             state.bodies.append(body)
             state.executed += n
         search, page = {"type": "search", "query": "q"}, {"type": "open_page", "url": "https://example.com/a"}
-        actions = [search, page] if state.first_action == "search" else [page]
+        actions = {"search": [search, page], "open_page": [page], "no-type": [{"query": "q"}], "unknown": [{"type": "other"}], "missing": [None]}[state.first_action]
         output = [{"type": "web_search_call", "id": f"ws{i}", "status": state.status, "action": actions[i % len(actions)]} for i in range(n)]
+        if state.first_action == "missing":
+            for item in output:
+                del item["action"]
         output.append({"type": "message", "id": "m", "role": "assistant", "status": "completed", "content": [{
             "type": "output_text", "text": '{"found": true, "closed_note": "월요일 휴무"}',
             "annotations": [{"type": "url_citation", "start_index": 0, "end_index": 1, "title": "t", "url": "https://example.com/a"}] if state.cite else [],
@@ -582,7 +585,8 @@ def cache(monkeypatch, provider):
 @pytest.mark.parametrize("setup", [
     {"wants": 0, "cite": False}, {"wants": 0, "cite": True},
     {"status": "failed"}, {"status": "failed", "cite": False}, {"status": "incomplete"}, {"first_action": "open_page"},
-], ids=["no-call", "no-call-with-source", "failed-with-source", "failed", "incomplete", "page-only"])
+    {"first_action": "missing"}, {"first_action": "no-type"}, {"first_action": "unknown"},
+], ids=["no-call", "no-call-with-source", "failed-with-source", "failed", "incomplete", "page-only", "action-missing", "action-type-missing", "action-type-unknown"])
 def test_places_without_a_successful_search_are_unverified_and_not_cached(monkeypatch, provider, cache, setup):
     vars(provider).update(setup)
     info = run_turn(monkeypatch, [call(0, 1)])[0]
@@ -592,6 +596,16 @@ def test_places_without_a_successful_search_are_unverified_and_not_cached(monkey
     vars(provider).update(wants=1, status="completed", cite=True, first_action="search")
     assert run_turn(monkeypatch, [call(0, 1)])[0]["status"] == "found"  # 다음 요청에서 다시 검색한다
     assert len(provider.bodies) == 2 and [days for _, days in cache.values()] == [place_info.CACHE_DAYS]
+
+
+@pytest.mark.parametrize("action, warned", [("missing", True), ("no-type", True), ("unknown", True), ("search", False), ("open_page", False)])
+def test_unknown_action_type_leaves_one_warning_without_place_details(monkeypatch, provider, cache, caplog, action, warned):
+    provider.first_action = action
+    info = run_turn(monkeypatch, [call(0, 1)])[0]
+    assert (info["status"] == "found") == (action == "search")
+    messages = [r.getMessage() for r in caplog.records if r.name == "travel_api"]
+    assert messages == (["web search call completed without a known action type"] if warned else [])
+    assert info["name"] not in caplog.text
 
 
 def test_completed_search_without_evidence_keeps_the_short_cache(monkeypatch, provider, cache):

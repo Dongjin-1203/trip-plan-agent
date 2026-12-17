@@ -131,8 +131,11 @@ def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], in
         store=False,
     )
     calls = [item for item in resp.output if getattr(item, "type", "") == "web_search_call"]
-    # 페이지 열기 같은 동작이 아니라 검색이 완료된 호출이 있어야 한다.
-    searched = any(c.status == "completed" and getattr(getattr(c, "action", None), "type", "search") == "search" for c in calls)
+    # 완료된 호출의 동작 종류가 "search"로 명시된 것만 검색 성공으로 본다. 종류는 응답에서 빠질 수 있고, 그때는 확인하지 못한 것으로 다룬다.
+    actions = [getattr(getattr(c, "action", None), "type", None) for c in calls if c.status == "completed"]
+    searched = "search" in actions
+    if any(a not in ("search", "open_page", "find_in_page") for a in actions):  # 계속 나오면 모든 조회가 확인 실패가 된다
+        logging.getLogger("travel_api").warning("web search call completed without a known action type")
     sources: list[dict] = []
     for item in resp.output:
         if getattr(item, "type", "") != "message":
