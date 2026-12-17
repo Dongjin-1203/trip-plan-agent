@@ -1,3 +1,4 @@
+import logging
 import os
 
 from dotenv import load_dotenv
@@ -8,6 +9,19 @@ load_dotenv(override=True)
 def get_setting(name: str) -> str:
     """설정 값을 환경변수에서 읽는다. 로컬은 .env, Cloud Run은 Secret Manager/환경변수로 들어온다. 없으면 빈 문자열."""
     return os.getenv(name, "").strip()
+
+
+def get_limit(name: str, default: int) -> int:
+    """사용량 상한 설정. 비어 있거나 0 이상의 정수가 아니면 기본값을 쓴다(잘못된 값 때문에 상한이 풀리지 않게). 0은 전부 막는다는 뜻이다."""
+    raw = get_setting(name)
+    try:
+        value = int(raw or default)
+    except ValueError:
+        value = -1
+    if value < 0:
+        logging.getLogger("travel_api").warning("%s 설정값이 올바르지 않아 기본값 %d을(를) 씁니다.", name, default)
+        return default
+    return value
 
 
 def missing_setting_message(name: str) -> str:
