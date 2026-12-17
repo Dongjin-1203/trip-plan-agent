@@ -26,7 +26,7 @@ def web(monkeypatch):
 
     def fake(name, address, kind):
         calls.append((name, address, kind))
-        return reply(GOOD), SRC, 1
+        return reply(GOOD), SRC, 1, True
 
     monkeypatch.setattr(place_info, "_web_search", fake)
     monkeypatch.setattr(place_info, "_cache_get", None)
@@ -107,7 +107,7 @@ def test_cache_avoids_repeat_searches_and_keeps_misses_short(monkeypatch, web):
     second = place_info.lookup_places_info(ref)["results"][0]
     assert len(web) == 1 and first["cached"] is False and second["cached"] is True and second["weekly_hours"] == first["weekly_hours"]
     assert list(ttl.values()) == [place_info.CACHE_DAYS]
-    monkeypatch.setattr(place_info, "_web_search", lambda *a: ("모름", [], 1))
+    monkeypatch.setattr(place_info, "_web_search", lambda *a: ("모름", [], 1, True))
     place_info.lookup_places_info([{"name": "없는곳", "address": ""}])
     assert sorted(ttl.values()) == [1, place_info.CACHE_DAYS]  # 못 찾은 결과는 하루만
 
@@ -133,7 +133,7 @@ def test_run_tool_records_infos_for_trace_and_model(web):
 
 def test_run_tool_marks_partial_and_no_data(monkeypatch):
     monkeypatch.setattr(place_info, "_cache_get", None)
-    answers = {"a": (reply(GOOD), SRC, 1), "b": ("모름", [], 1)}
+    answers = {"a": (reply(GOOD), SRC, 1, True), "b": ("모름", [], 1, True)}
     monkeypatch.setattr(place_info, "_web_search", lambda name, addr, kind: answers[name])
     base = {"kind": "attraction"}
     _, log = _run_tool({"name": "get_places_info", "args": {**base, "places": [{"name": "a"}, {"name": "b"}]}, "id": "1"}, set())

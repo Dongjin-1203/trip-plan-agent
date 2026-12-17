@@ -39,7 +39,7 @@ cp .env.example .env                                   # 키를 채운다
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | 트레이싱(선택). 키가 있으면 자동으로 켜지고 `LANGSMITH_TRACING=false`로 끔 |
 | `DATABASE_URL` | 운영: `postgresql+psycopg://사용자:비밀번호@/DB?host=/cloudsql/프로젝트:리전:인스턴스` |
 | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `IP_RATE_LIMIT_PER_MINUTE` | 요청 제한 |
-| `IP_RATE_LIMIT_PER_DAY` | 접속 IP별 하루 요청 상한. 기본 40, 한국 시간 자정 초기화. IPv6는 /64 단위, IP를 알 수 없는 요청은 하나로 합쳐 셈. `0`이면 모두 막음 |
+| `IP_RATE_LIMIT_PER_DAY` | 접속 IP별 하루 요청 상한. 기본 40, 한국 시간 자정 초기화. IPv6는 /64 단위, 원본 IP를 확인할 수 없는 요청은 미확인 묶음 하나로 합쳐 셈. `0`이면 모두 막음 |
 | `SERVICE_RATE_LIMIT_PER_DAY` | 서비스 전체(모든 사용자 합산) 하루 요청 상한. 기본 200, 한국 시간 자정 초기화. `0`이면 모두 막음 |
 | `WEB_SEARCH_LIMIT_PER_REQUEST` | 요청 하나가 새로 실행하는 웹 검색 도구 호출(장소 정보) 상한. 기본 12, 장소마다 최대 1회, 캐시로 답한 것은 제외. `0`이면 캐시만 사용 |
 | `PLACE_INFO_ENABLED`, `WEB_SEARCH_MODEL` | 장소 정보(웹검색) 기능. 기본 켜짐, `false`로 끔. 모델은 기본으로 `OPENAI_MODEL`을 쓰고 웹검색 도구를 지원하는 모델이어야 함 |

@@ -58,6 +58,17 @@ def check(db: Session, client_id: str, ip: str) -> None:
         db.commit()
 
 
+def public_ip(value: str) -> str:
+    """인터넷 접속자의 주소로 쓸 수 있는 IP면 그대로, 아니면(없음·형식 오류·사설·루프백 등) 빈 문자열."""
+    try:
+        addr = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return ""
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    return str(addr) if addr.is_global else ""
+
+
 def daily_ip_unit(ip: str) -> str:
     """IP별 하루 제한에서 한 곳으로 셀 단위. IPv4는 주소 하나, IPv6는 앞 64비트(/64)다.
     IPv6는 보통 회선 하나에 /64가 통째로 배정되고 기기가 그 안에서 주소를 바꿔 쓰므로, /64가 IPv4 주소 하나에 해당한다.

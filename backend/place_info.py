@@ -2,6 +2,7 @@
 
 웹 정보는 틀리거나 오래됐을 수 있어서 다음 규칙으로 걸러서 쓴다(모델이 채우게 두지 않는다).
 - 검색 결과에서 확인한 항목만 받고, 확인 못 한 항목은 비운다("확인 필요").
+- 성공한 검색이 없으면 출처가 적혀 있어도 버리고 캐시하지 않는다(다음 요청에서 다시 찾는다).
 - 출처 URL(검색이 실제로 인용한 주소)이 하나도 없으면 그 장소의 정보는 버린다.
 - 요일별 시간은 정해진 형식(HH:MM-HH:MM, closed)만 받는다. 날짜별 운영 여부는 이 값으로 코드가 계산한다.
 - 공휴일·임시 휴업은 알 수 없으므로 화면과 답변에서 '방문 전 확인'을 붙인다.
@@ -117,8 +118,9 @@ def _prompt(name: str, address: str, kind: str) -> str:
     )
 
 
-def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], int]:
-    """OpenAI 웹검색으로 한 장소를 조회한다. 반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}], 실행된 검색 도구 호출 수)."""
+def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], int, bool]:
+    """OpenAI 웹검색으로 한 장소를 조회한다.
+    반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}], 검색 도구 호출 수, 성공한 검색이 있었는지)."""
     client = OpenAI(api_key=get_api_key(), timeout=SEARCH_TIMEOUT, max_retries=0)
     resp = client.responses.create(
         model=_model(),
@@ -128,7 +130,9 @@ def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], in
         max_output_tokens=900,
         store=False,
     )
-    calls = sum(getattr(item, "type", "") == "web_search_call" for item in resp.output)
+    calls = [item for item in resp.output if getattr(item, "type", "") == "web_search_call"]
+    # 페이지 열기 같은 동작이 아니라 검색이 완료된 호출이 있어야 한다.
+    searched = any(c.status == "completed" and getattr(getattr(c, "action", None), "type", "search") == "search" for c in calls)
     sources: list[dict] = []
     for item in resp.output:
         if getattr(item, "type", "") != "message":
@@ -137,7 +141,7 @@ def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], in
             for ann in getattr(part, "annotations", None) or []:
                 if getattr(ann, "type", "") == "url_citation":
                     sources.append({"title": (ann.title or "")[:80], "url": ann.url})
-    return resp.output_text, sources, calls
+    return resp.output_text, sources, len(calls), searched
 
 
 def _clean_sources(sources: list[dict]) -> list[dict]:
@@ -227,10 +231,12 @@ def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
     if not budget.reserve(CALLS_PER_PLACE):  # 검색하지 않은 결과이므로 캐시에 넣지 않는다
         return {**base, **_not_found(), "cached": False, "search_limited": True}
     try:
-        text, sources, calls = _web_search(ref.name, ref.address, kind)
+        text, sources, calls, searched = _web_search(ref.name, ref.address, kind)
         budget.settle(CALLS_PER_PLACE, calls)
         if calls > CALLS_PER_PLACE:
             logging.getLogger("travel_api").warning("web search used %d tool calls (allowed %d)", calls, CALLS_PER_PLACE)
+        if not searched:  # 검색하지 않았거나 실패했다. 출처가 적혀 있어도 확인한 것이 아니므로 쓰지 않고, 다음에 다시 찾도록 캐시하지 않는다
+            return {**base, **_not_found(), "cached": False}
         info = parse(text, sources, kind)
     except Exception:  # 키·네트워크·모델 오류. 내부 정보는 노출하지 않는다. 검색이 실행됐을 수 있어 예약은 돌려주지 않는다.
         return {**base, "status": "error", "weekly_hours": None, "closed_note": None, "menu": [], "notes": None, "sources": [], "cached": False}

@@ -78,6 +78,15 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def daily_ip(request: Request) -> str:
+    """IP별 하루 제한에 쓸 접속자 IP. 확인할 수 없으면 빈 문자열이고, 이런 요청은 모두 미확인 묶음 하나로 센다.
+    운영(TRUST_CLIENT_IP_HEADER 켜짐)에서는 BFF가 넘긴 공개 IP만 쓴다. 이때 연결 상대는 접속자가 아니라 웹 서버라서 대신 쓰지 않는다.
+    로컬 개발(꺼짐)에서는 분당 제한과 같은 주소(X-Forwarded-For 마지막 값, 없으면 연결 상대)를 쓴다."""
+    if settings.TRUST_CLIENT_IP_HEADER:
+        return ratelimit.public_ip(request.headers.get("x-client-ip", ""))
+    return client_ip(request)
+
+
 def _own_session_or_404(db, client_id: str, session_id: str):
     session = store.get_session(db, client_id, session_id) if SESSION_ID_RE.fullmatch(session_id) else None
     if session is None:  # 없는 세션과 남의 세션을 구분하지 않는다
@@ -226,9 +235,8 @@ def _limit_response(check) -> JSONResponse | None:
 
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client_id)):
-    ip = client_ip(request)
     with SessionLocal() as db:
-        if blocked := _limit_response(lambda: ratelimit.check(db, client_id, ip)):
+        if blocked := _limit_response(lambda: ratelimit.check(db, client_id, client_ip(request))):
             return blocked
         session = None
         if req.session_id:
@@ -239,7 +247,7 @@ def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client
                     raise HTTPException(409, "다시 생성할 답변이 없어요.")
                 req.message = stored  # 저장된 질문으로 다시 처리한다(클라이언트가 보낸 문장은 쓰지 않는다)
         # 모델·외부 API를 부르게 될 요청만 하루 상한(IP별, 전체)에 넣는다(위에서 거절된 요청은 세지 않는다).
-        if blocked := _limit_response(lambda: ratelimit.check_daily(db, ip)):
+        if blocked := _limit_response(lambda: ratelimit.check_daily(db, daily_ip(request))):
             return blocked
         if session is None:
             session = store.create_session(db, client_id, req.message)

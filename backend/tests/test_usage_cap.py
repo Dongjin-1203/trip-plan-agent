@@ -9,12 +9,14 @@ from types import SimpleNamespace
 import httpx
 import openai
 import pytest
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessageChunk
 from sqlalchemy import create_engine, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
+import api.main as main
 import chatbot
 import config
 import place_info
@@ -147,7 +149,8 @@ def test_route_list_is_reviewed_for_the_cap(client):
 def test_two_servers_sharing_db_never_exceed_cap_under_concurrency(monkeypatch):
     """연결 풀이 다른 엔진 두 개(서버 두 대)가 같은 DB에 동시에 요청한다."""
     monkeypatch.setattr(settings, "SERVICE_RATE_LIMIT_PER_DAY", 20)
-    engines = [create_engine(settings.DATABASE_URL, connect_args={"check_same_thread": False, "timeout": 30}) for _ in range(2)]
+    options = {"check_same_thread": False, "timeout": 30} if settings.DATABASE_URL.startswith("sqlite") else {}
+    engines = [create_engine(settings.DATABASE_URL, connect_args=options) for _ in range(2)]
     servers = [sessionmaker(e) for e in engines]
     start = threading.Barrier(16)
 
@@ -292,8 +295,50 @@ def test_ip_cap_uses_only_the_trusted_address(client, fake_ask, monkeypatch):
     assert send(1, **{"X-Forwarded-For": f"198.51.100.1, {real}", "X-Client-Ip": "198.51.100.1", "X-Real-Ip": "198.51.100.1"}) == 200
     assert send(2, **{"X-Forwarded-For": f"198.51.100.2, {real}", "X-Client-Ip": "198.51.100.2", "X-Real-Ip": "198.51.100.2"}) == 429
     monkeypatch.setattr(settings, "TRUST_CLIENT_IP_HEADER", True)
-    assert send(3, **{"X-Client-Ip": real, "X-Forwarded-For": "198.51.100.3"}) == 429
-    assert send(4, **{"X-Client-Ip": "203.0.113.6", "X-Forwarded-For": "198.51.100.3"}) == 200
+    assert send(3, **{"X-Client-Ip": "8.8.8.8", "X-Forwarded-For": real}) == 200
+    assert send(4, **{"X-Client-Ip": "8.8.8.8", "X-Forwarded-For": "1.1.1.1"}) == 429
+    assert send(5, **{"X-Client-Ip": "8.8.4.4", "X-Forwarded-For": "1.1.1.1"}) == 200
+
+
+def daily_ip_keys() -> dict:
+    with SessionLocal() as db:
+        rows = db.execute(select(RateCounter.key, RateCounter.count).where(RateCounter.key.startswith("ip-kst-day:")))
+        return {key.removeprefix("ip-kst-day:").rsplit(":", 1)[0]: count for key, count in rows}
+
+
+UNVERIFIED = [None, "", "  ", "unknown", "999.1.1.1", "8.8.8.8, 1.1.1.1", "8.8.8.8:443", "127.0.0.1", "169.254.1.1", "10.0.0.7", "::1", "::ffff:10.0.0.7", "fe80::1"]
+
+
+def test_unverified_origin_ips_share_one_bucket_in_trusted_mode(client, fake_ask, monkeypatch):
+    """운영 모드에서 원본 IP를 확인할 수 없으면 연결 상대나 X-Forwarded-For가 아니라 미확인 묶음 하나로 센다."""
+    monkeypatch.setattr(settings, "TRUST_CLIENT_IP_HEADER", True)
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_DAY", len(UNVERIFIED))
+
+    def send(n, value):
+        h = {**headers(f"client-{n:012d}"), "X-Forwarded-For": f"9.9.9.{n}"}
+        return client.post("/api/chat", json={"message": "m"}, headers=h if value is None else {**h, "X-Client-Ip": value})
+
+    assert all(send(n, value).status_code == 200 for n, value in enumerate(UNVERIFIED))
+    assert daily_ip_keys() == {"unknown": len(UNVERIFIED)}
+    blocked = send(50, None)
+    assert blocked.status_code == 429 and blocked.json()["scope"] == "ip"
+    for n, value in enumerate(["8.8.8.8", "2001:4860:4860::8888", "2001:4860:4860::8844"], 60):
+        assert send(n, value).status_code == 200  # 확인된 주소는 영향을 받지 않는다
+    assert daily_ip_keys() == {"unknown": len(UNVERIFIED), "8.8.8.8": 1, "2001:4860:4860::/64": 2}
+
+
+def test_local_mode_counts_by_connection_address(fake_ask, monkeypatch):
+    """로컬 개발(신뢰 모드 꺼짐)에서는 분당 제한과 같은 주소로 센다. X-Client-Ip는 쓰지 않는다."""
+    with TestClient(main.app, client=("127.0.0.1", 5000)) as local:
+        for n in range(2):
+            assert local.post("/api/chat", json={"message": "m"}, headers={**headers(f"client-{n:012d}"), "X-Client-Ip": "8.8.8.8"}).status_code == 200
+    assert daily_ip_keys() == {"127.0.0.1": 2}
+
+
+def test_minute_limit_address_is_unchanged_without_origin_ip(client, fake_ask, monkeypatch):
+    monkeypatch.setattr(settings, "TRUST_CLIENT_IP_HEADER", True)
+    monkeypatch.setattr(settings, "IP_RATE_LIMIT_PER_MINUTE", 1)
+    assert [from_ip(client, n, ip).status_code for n, ip in enumerate(["1.1.1.1", "1.1.1.1", "9.9.9.9"])] == [200, 429, 200]
 
 
 def test_ip_is_kept_only_in_expiring_counters(client, fake_ask, caplog):
@@ -357,7 +402,7 @@ def searches(monkeypatch):
 
     def fake(name, address, kind):
         out.names.append(name)
-        return '{"found": true, "closed_note": "월요일 휴무"}', [{"title": "t", "url": "https://example.com/a"}], 1
+        return '{"found": true, "closed_note": "월요일 휴무"}', [{"title": "t", "url": "https://example.com/a"}], 1, True
 
     monkeypatch.setattr(place_info, "_web_search", fake)
     monkeypatch.setattr(place_info, "_cache_get", out.cache.get)
@@ -454,7 +499,10 @@ def test_search_budget_counts_exactly_under_contention(monkeypatch):
 def provider(monkeypatch):
     """SDK가 보낸 요청 본문을 모으고, 모델이 장소마다 wants번 검색하려 할 때의 응답을 만든다.
     obeys=True면 공식 문서대로 max_tool_calls를 넘는 호출은 실행하지 않는다."""
-    state = SimpleNamespace(bodies=[], wants=1, obeys=True, executed=0, lock=threading.Lock())
+    state = SimpleNamespace(
+        bodies=[], wants=1, obeys=True, executed=0, lock=threading.Lock(),
+        status="completed", cite=True, first_action="search",
+    )
 
     def handler(request):
         body = json.loads(request.content)
@@ -462,11 +510,12 @@ def provider(monkeypatch):
         with state.lock:
             state.bodies.append(body)
             state.executed += n
-        actions = [{"type": "search", "query": "q"}, {"type": "open_page", "url": "https://example.com/a"}]
-        output = [{"type": "web_search_call", "id": f"ws{i}", "status": "completed", "action": actions[i % 2]} for i in range(n)]
+        search, page = {"type": "search", "query": "q"}, {"type": "open_page", "url": "https://example.com/a"}
+        actions = [search, page] if state.first_action == "search" else [page]
+        output = [{"type": "web_search_call", "id": f"ws{i}", "status": state.status, "action": actions[i % len(actions)]} for i in range(n)]
         output.append({"type": "message", "id": "m", "role": "assistant", "status": "completed", "content": [{
             "type": "output_text", "text": '{"found": true, "closed_note": "월요일 휴무"}',
-            "annotations": [{"type": "url_citation", "start_index": 0, "end_index": 1, "title": "t", "url": "https://example.com/a"}],
+            "annotations": [{"type": "url_citation", "start_index": 0, "end_index": 1, "title": "t", "url": "https://example.com/a"}] if state.cite else [],
         }]})
         return httpx.Response(200, json={
             "id": "r", "object": "response", "created_at": 0, "status": "completed", "model": "test", "output": output,
@@ -519,3 +568,41 @@ def test_parallel_reservations_never_exceed_the_remaining_budget(monkeypatch):
     with ThreadPoolExecutor(16) as pool:
         assert sum(pool.map(lambda _: budget.reserve(3), range(100))) == 3  # 3 x 3 = 9, 남은 1로는 예약할 수 없다
     assert budget.reserve(1) and not budget.reserve(1)
+
+
+@pytest.fixture
+def cache(monkeypatch, provider):
+    """장소 정보 캐시 대역. {키: (내용, 보관 일수)}"""
+    saved = {}
+    monkeypatch.setattr(place_info, "_cache_get", lambda k: saved[k][0] if k in saved else None)
+    monkeypatch.setattr(place_info, "_cache_put", lambda k, v, days: saved.__setitem__(k, (v, days)))
+    return saved
+
+
+@pytest.mark.parametrize("setup", [
+    {"wants": 0, "cite": False}, {"wants": 0, "cite": True},
+    {"status": "failed"}, {"status": "failed", "cite": False}, {"status": "incomplete"}, {"first_action": "open_page"},
+], ids=["no-call", "no-call-with-source", "failed-with-source", "failed", "incomplete", "page-only"])
+def test_places_without_a_successful_search_are_unverified_and_not_cached(monkeypatch, provider, cache, setup):
+    vars(provider).update(setup)
+    info = run_turn(monkeypatch, [call(0, 1)])[0]
+    assert info["status"] == "not_found" and info["sources"] == [] and info["closed_note"] is None
+    assert place_info.compact_for_model(info)["상태"] == "확인 못 함"
+    assert cache == {}
+    vars(provider).update(wants=1, status="completed", cite=True, first_action="search")
+    assert run_turn(monkeypatch, [call(0, 1)])[0]["status"] == "found"  # 다음 요청에서 다시 검색한다
+    assert len(provider.bodies) == 2 and [days for _, days in cache.values()] == [place_info.CACHE_DAYS]
+
+
+def test_completed_search_without_evidence_keeps_the_short_cache(monkeypatch, provider, cache):
+    provider.cite = False
+    for _ in range(2):
+        assert run_turn(monkeypatch, [call(0, 1)])[0]["status"] == "not_found"
+    assert len(provider.bodies) == 1 and [days for _, days in cache.values()] == [1]
+
+
+def test_failed_tool_call_still_uses_the_budget(monkeypatch, provider, cache):
+    monkeypatch.setenv("WEB_SEARCH_LIMIT_PER_REQUEST", "1")
+    provider.status = "failed"
+    infos = run_turn(monkeypatch, [call(0, 1), call(1, 1)])
+    assert len(provider.bodies) == 1 and infos[1]["search_limited"]

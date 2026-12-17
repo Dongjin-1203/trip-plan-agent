@@ -10,9 +10,9 @@
 | 인코딩 | JSON은 UTF-8 |
 | 인증(운영) | `Authorization: Bearer <Google ID 토큰>` — Cloud Run IAM이 검사합니다. 로컬은 필요 없음 |
 | 사용자 구분 | **`X-Client-Id`** 필수. 브라우저별 익명 ID(영문·숫자·`-`, 16~64자). 모든 세션·메시지는 이 ID에 속하며, 다른 ID로는 보이지 않습니다. |
-| 접속자 IP | `X-Client-Ip`(선택). 웹 서버가 실제 접속자 IP를 전달합니다. 백엔드가 `TRUST_CLIENT_IP_HEADER=true`일 때만 신뢰합니다. |
+| 접속자 IP | `X-Client-Ip`(선택). 웹 서버가 실제 접속자 IP를 전달합니다(확인할 수 없으면 보내지 않음). 백엔드가 `TRUST_CLIENT_IP_HEADER=true`일 때만 신뢰합니다. |
 | 요청 제한 | `POST /api/chat`에만 적용(사용자별 분당·일일, IP별 분당·하루, 서비스 전체 하루). 초과 시 429 |
-| 하루 상한 | 접속 IP마다 하루 40회(`IP_RATE_LIMIT_PER_DAY`), 모든 사용자를 합쳐 하루 200회(`SERVICE_RATE_LIMIT_PER_DAY`). 둘 다 한국 시간 자정에 초기화되고 세는 대상이 같습니다. IPv6는 /64를 IP 하나로 보고, IP를 알 수 없는 요청은 모두 하나로 합쳐 셉니다. 한쪽 상한에 막힌 요청은 어느 쪽 횟수도 쓰지 않습니다. 다시 시도·다시 생성·맛집 폼도 1회씩이고, 한 번 센 요청은 이후 실패해도 되돌리지 않습니다. 기존 사용자별 분당·일일, IP별 분당 제한이나 400·404·409·422로 거절된 요청은 세지 않습니다. |
+| 하루 상한 | 접속 IP마다 하루 40회(`IP_RATE_LIMIT_PER_DAY`), 모든 사용자를 합쳐 하루 200회(`SERVICE_RATE_LIMIT_PER_DAY`). 둘 다 한국 시간 자정에 초기화되고 세는 대상이 같습니다. IPv6는 /64를 IP 하나로 봅니다. 운영(`TRUST_CLIENT_IP_HEADER=true`)에서는 웹 서버가 넘긴 `X-Client-Ip`가 공개 IP일 때만 쓰고, 없거나 형식이 틀리거나 사설 주소면 연결 상대 주소로 대신하지 않고 **미확인 묶음 하나**로 합쳐 셉니다. 로컬 개발(`false`)에서는 `X-Forwarded-For` 마지막 값, 없으면 연결 상대 주소를 씁니다. 한쪽 상한에 막힌 요청은 어느 쪽 횟수도 쓰지 않습니다. 다시 시도·다시 생성·맛집 폼도 1회씩이고, 한 번 센 요청은 이후 실패해도 되돌리지 않습니다. 기존 사용자별 분당·일일, IP별 분당 제한이나 400·404·409·422로 거절된 요청은 세지 않습니다. |
 
 ### 오류 응답
 JSON `{"detail": "사람이 읽는 문구"}` 형식입니다. 키·내부 정보는 포함하지 않습니다.
@@ -138,7 +138,7 @@ DB 연결까지 확인. 실패 시 503.
             "rating": 4.2, "review_count": "2,775", "tags": ["무료취소"], "image": "https://…", "booking_link": "https://accommodation.myrealtrip.com/union/products/2680814?checkIn=…"}]}
 ```
 
-장소 정보 단계(`tool: "get_places_info"`)는 웹검색으로 조회한 관광지 운영시간·휴무나 식당 메뉴를 `infos`에 담습니다. `status`는 `success`(모두 확인) / `partial`(일부만) / `no_data`(확인 못 함)이고, `infos[].status`는 `found` / `not_found` / `error`입니다. `found`일 때만 값이 있고 `sources`(검색이 인용한 https 주소)가 반드시 하나 이상 있습니다. `weekly_hours`의 값은 `"09:00-18:00"` / `"closed"` / `"24h"` / `null`(확인 필요), `by_date`는 요청한 날짜별 상태 문구입니다. 공휴일·임시 휴업은 반영되지 않습니다. 요청 하나가 새로 실행하는 웹 검색 도구 호출은 12건까지(장소마다 최대 1건)이며(`WEB_SEARCH_LIMIT_PER_REQUEST`, 캐시로 답한 것은 제외), 상한에 닿아 검색하지 않은 장소는 `not_found`에 `"search_limited": true`가 붙습니다.
+장소 정보 단계(`tool: "get_places_info"`)는 웹검색으로 조회한 관광지 운영시간·휴무나 식당 메뉴를 `infos`에 담습니다. `status`는 `success`(모두 확인) / `partial`(일부만) / `no_data`(확인 못 함)이고, `infos[].status`는 `found` / `not_found` / `error`입니다. `found`일 때만 값이 있고 `sources`(검색이 인용한 https 주소)가 반드시 하나 이상 있습니다. `weekly_hours`의 값은 `"09:00-18:00"` / `"closed"` / `"24h"` / `null`(확인 필요), `by_date`는 요청한 날짜별 상태 문구입니다. 공휴일·임시 휴업은 반영되지 않습니다. 요청 하나가 새로 실행하는 웹 검색 도구 호출은 12건까지(장소마다 최대 1건)이며(`WEB_SEARCH_LIMIT_PER_REQUEST`, 캐시로 답한 것은 제외), 상한에 닿아 검색하지 않은 장소는 `not_found`에 `"search_limited": true`가 붙습니다. 검색이 실행되지 않았거나 실패한 장소도 `not_found`이며, 두 경우 모두 캐시하지 않아 다음 요청에서 다시 찾습니다.
 ```json
 {"step": 3, "tool": "get_places_info", "args": {"kind": "attraction", "dates": ["2026-11-14"], "places": [{"name": "…", "address": "…"}]},
  "status": "partial", "count": 1, "source": "웹 검색(OpenAI web_search)", "queried_at": "2026-10-22T14:00:00+09:00",
