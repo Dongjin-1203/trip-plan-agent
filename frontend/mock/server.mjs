@@ -1,7 +1,7 @@
 // docs/API.md 를 따르는 개발용 목(mock) 백엔드. 실제 모델·DB 없이 화면 흐름을 확인한다.
 //   node mock/server.mjs   (PORT 기본 8000)
 // 시나리오 키워드: "날씨" → 날씨 답변 + 초안 제안 / "네, 작성해" → 초안 + 맛집 폼 제안 /
-//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기 성인 3명 아동 2명" → 당일치기 요약+동의(plan), 동의하면 같은 대화에서 확인한 조건으로 계획 / "3박 계획"·"6명 계획"처럼 범위를 넘으면 안내(단독 숙소 질문 "숙소 3박"은 제외) / regenerate:true → 마지막 쌍 교체
+//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기 성인 3명 아동 2명" → 당일치기 요약+동의(plan), 동의하면 같은 대화에서 확인한 조건으로 계획 / "3박 계획"·"총 6명"·"성인 0명"처럼 범위를 벗어나면 안내("숙소 3박" 같은 단독 조회는 제외) / regenerate:true → 마지막 쌍 교체
 import http from "node:http";
 import crypto from "node:crypto";
 
@@ -36,6 +36,8 @@ const MAX_TRAVELERS = 5;
 const NIGHTS_LIMIT = "여행 기간은 당일치기부터 최대 2박 3일까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요.";
 const PEOPLE_LIMIT = "인원은 성인과 아동을 합쳐 최대 5명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요.";
 
+const ADULTS_INVALID = "성인은 1명 이상이어야 해요. 성인 인원을 다시 알려 주세요.";
+
 const addDays = (n) => new Date(Date.parse(START) + n * 86400000).toISOString().slice(0, 10);
 const people = (t) => `성인 ${t.adults}명` + (t.children ? `, 아동 ${t.children}명` : "");
 const period = (t) => (t.nights === 0 ? "당일치기" : `${t.nights}박 ${t.nights + 1}일`);
@@ -65,15 +67,18 @@ function buildTrip(q, s) {
   const reply = (content, offer, step) => ({ content, question: q, offer, draft: null, food: null, error: false, trace: trace([{ step: 1, ...step }]) });
   const agreed = q.includes("이 조건으로 계획");
   if (agreed && s.trip) return planReply(q, s.trip);
-  if (q.includes("숙소") && !q.includes("계획") && !q.includes("당일치기") && !q.includes("조건 입력 완료")) return null; // 단독 숙소 질문
+  if (/숙소|맛집|식당|날씨/.test(q) && !/계획|당일치기|조건 입력 완료/.test(q)) return null; // 계획과 무관한 단독 조회
   const said = parseTrip(q);
-  const asksPlan = agreed || (q.includes("계획") && (q.includes("짜줘") || q.includes("세워")));
-  const ready = q.includes("당일치기") || q.includes("조건 입력 완료") || (s.trip && Object.keys(said).length > 0);
-  if (!asksPlan && !ready && !/여행|일정/.test(q)) return null;
+  const hasCondition = Object.keys(said).length > 0;
+  const ready = q.includes("당일치기") || q.includes("조건 입력 완료") || (s.trip && hasCondition);
+  if (!agreed && !q.includes("계획") && !hasCondition && !ready) return null; // 박수·인원만 말해도 계획 조건으로 본다
   const next = { nights: 2, adults: 2, children: 0, ...s.trip, ...said };
-  const errors = [...(next.nights > MAX_NIGHTS ? [NIGHTS_LIMIT] : []), ...(next.adults + next.children > MAX_TRAVELERS ? [PEOPLE_LIMIT] : [])];
+  const errors = [];
+  if (next.nights > MAX_NIGHTS) errors.push(NIGHTS_LIMIT);
+  if (next.adults < 1) errors.push(ADULTS_INVALID);
+  else if (next.adults + next.children > MAX_TRAVELERS) errors.push(PEOPLE_LIMIT);
   if (errors.length) {
-    // 범위를 넘은 값은 저장하지 않는다. 이미 확인한 조건이 있으면 그 요약을, 없으면 질문을 이어 붙인다.
+    // 범위를 벗어난 값은 저장하지 않는다. 이미 확인한 조건이 있으면 그 요약을, 없으면 질문을 이어 붙인다.
     return reply([...errors, s.trip ? summaryText(s.trip) : ASK].join("\n\n"), s.trip ? "plan" : false, { tool: "save_trip_info", args: said, status: "error", errors, note: "여행 조건 저장" });
   }
   if (ready) {
@@ -81,7 +86,6 @@ function buildTrip(q, s) {
     const args = { destination: "경주", start_date: START, ...next, ...(next.nights > 0 ? { need_stay: true } : {}) };
     return reply(summaryText(next), "plan", { tool: "save_trip_info", args, status: "success", note: "여행 조건 저장 — 필수 항목 모두 수집" });
   }
-  if (!asksPlan) return null;
   return reply(ASK, false, { tool: "save_trip_info", args: said, status: "success", note: "여행 조건 저장 — 빠진 항목: 목적지, 출발일, 몇 박인지, 성인 인원, 숙소 조회가 필요한지" });
 }
 
