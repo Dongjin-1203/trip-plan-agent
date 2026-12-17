@@ -20,7 +20,7 @@ GOOD = {
 
 
 def reply(data) -> str:
-    return "결과입니다.\n" + json.dumps(data, ensure_ascii=False) + "\n끝"
+    return json.dumps(data, ensure_ascii=False) + "\n출처: 끝"
 
 
 @pytest.fixture
@@ -213,95 +213,93 @@ def test_request_asks_for_citation_after_json(api, kind):
     assert "JSON 다음 줄에는 근거로 쓴 웹 페이지를 출처로 인용하라." in prompt and "다른 글은 쓰지 않는다" not in prompt
 
 
+OK = '{"found": true, "weekly_hours": {"mon": "09:00-18:00"}}'
+INNER = '{"found": true, "weekly_hours": {"mon": "24h"}}'
+MENU = '```json\n{"found":true,"menu":[{"name":"Pizza","price":null}]}\n```'
+
+
 @pytest.mark.parametrize("before, after", [
     ("", ""),
     ("```json\n", "\n```"),
-    ("조회한 결과입니다.\n", ""),
-    ("{장소} 정보 {}\n", ""),
+    ("```\n", "\n```"),
+    ("\n  ```JSON  \n", "\n  ```  \n"),
     ("", "\n출처: ([example.com](https://example.com/a)) {참고}"),
-    ("```json\n", "\n```\n출처: {\"title\": \"안내\"} }"),
+    ("", " } ] {\"found\": false}"),
+    ("```json\n", "\n```\n출처: {\"title\": \"안내\"} }\n```json\n{\"found\": false}\n```"),
     ("", "\n" + json.dumps({"found": False})),
-], ids=["plain", "code-block", "text-before", "braces-before", "citation-and-braces-after", "code-block-and-object-after", "second-json"])
-def test_first_json_is_read_with_text_around_it(before, after):
+], ids=["plain", "code-block", "bare-code-block", "code-block-with-spaces", "citation-and-braces-after", "brackets-right-after",
+        "code-block-then-citation-and-blocks", "second-json"])
+def test_result_at_the_start_is_read(before, after):
     info = place_info.parse(before + json.dumps(GOOD, ensure_ascii=False, indent=2) + after, SRC, "attraction")
     assert info["status"] == "found" and info["weekly_hours"]["tue"] == "09:00-18:00"
 
 
-OK = '{"found": true, "weekly_hours": {"mon": "09:00-18:00"}}'
-INNER = '{"found": true, "weekly_hours": {"mon": "24h"}}'
-
-
-@pytest.mark.parametrize("before", [
-    f'{{"example": {INNER}}}\n',
-    f'[{INNER}]\n',
-    f'{{"examples": [{INNER}]}}\n',
-    f'{{예시 {INNER}}}\n',
-    f'{{"example": {INNER},}}\n',
-    '{"note": "닫는 } 괄호와 \\" 따옴표 {"}\n',
-    '[안내](https://example.com/a) "인용" {장소}\n',
-    '[12" Pizza menu](https://example.com/menu)\n\n',
-    '[메뉴 [12" 피자]](https://example.com/menu)\n',
-    '[["대표" 메뉴]](https://example.com/menu)\n',
-    '["대표" 메뉴 12"](https://example.com/menu) ',
-    '출처 [1], [[2]](https://example.com/a), {{장소}}: ',
-    '[참고: 닫히지 않은 글\n',
-    '{참고: 12" 피자\n[안내](https://example.com/a)\n',
-    f'{{예시 {INNER}\n',
-    f'{{예시\n{INNER}\n}}\n',
-], ids=["nested", "array", "array-in-object", "nested-in-text-braces", "nested-in-broken-json", "braces-in-string", "link-and-quotes",
-        "link-with-inch-mark", "link-with-brackets-and-inch-mark", "double-bracket-link", "link-starting-with-quote", "footnotes-and-template",
-        "unclosed-text-bracket", "unclosed-text-brace", "nested-in-unclosed-text", "nested-in-multiline-text-braces"])
-def test_top_level_result_is_read_after_other_brackets(before):
-    info = place_info.parse(before + OK, SRC, "attraction")
+def test_nested_example_in_code_block_is_not_the_result():
+    text = f'```json\n{{"example": {INNER}, "found": true, "weekly_hours": {{"mon": "09:00-18:00"}}, "examples": [{INNER}]}}\n```'
+    info = place_info.parse(text, SRC, "attraction")
     assert info["status"] == "found" and info["weekly_hours"]["mon"] == "09:00-18:00"
 
 
 def test_braces_and_quotes_inside_result_strings_are_kept():
-    data = {**GOOD, "closed_note": '매주 월요일 } 휴무 "정기" {', "notes": "역슬래시 \\"}
-    info = place_info.parse(reply(data), SRC, "attraction")
-    assert info["closed_note"] == data["closed_note"] and info["notes"] == data["notes"]
+    data = {**GOOD, "closed_note": '매주 월요일 } 휴무 "정기" {', "notes": "역슬래시 \\ ``` 표시"}
+    for text in (reply(data), "```json\n" + json.dumps(data, ensure_ascii=False, indent=2) + "\n```"):
+        info = place_info.parse(text, SRC, "attraction")
+        assert info["closed_note"] == data["closed_note"] and info["notes"] == data["notes"]
 
 
 @pytest.mark.parametrize("text", [
-    f'{{"example": {INNER}}}',
+    # 1~3차 검수의 재현 입력: 맨 앞이 결과 JSON이 아니므로 버린다(중첩 값 24h를 쓰지 않는다).
+    f'{{"example":{INNER}}}\n{OK}',
+    '[12" Pizza menu](https://example.com/menu)\n\n' + MENU,
+    f'[1e3, "]", {INNER}]\n{OK}',
+    '["Signature", 12" Pizza](https://example.com/menu)\n\n' + MENU,
+    f'{{example: // note\n{INNER}\n{OK}',
+    # 맨 앞이 결과 JSON이 아닌 응답
+    "조회한 결과입니다.\n" + OK,
+    "{장소} 정보 {}\n" + OK,
+    f"[{OK}]",
+    "```python\n" + OK + "\n```",
+    "```json " + OK + " ```",
+    "",
+    " \n\t",
+    # 잘린 응답
+    "```json\n" + OK,
+    "```json\n" + OK[:-1] + "\n```",
+    OK[:-1],
     f'{{"example": {INNER}',
-    f'{{"example": {INNER}\n{OK}',
-    f'[{INNER}]',
-    f'[{INNER}',
-    f'{{"examples": [{INNER}]',
-    f'{{"example": ]{INNER}}}',
-    f'{{"note": "닫히지 않은 글, "example": {INNER}}}',
-    "[" * 5000 + INNER + "]" * 5000,
-    "[" * 5000 + INNER,
-    f'["설명", {INNER}',
-    f'[[{INNER}',
-    f'{{{{"example": {INNER}',
-    f'{{예시 {INNER}}}',
-    f'{{예시\n{INNER}\n}}',
-    f'{{예시 {INNER}',
-    f'{{예시\n{INNER}\n{OK}',
-    f'{{"note": "12" 피자 }}", "example": {INNER},}}',
-    f'[\n  [\n    {INNER}\n  ],\n  {INNER}\n',
-    f'{{example:\n  {INNER}',
-], ids=["nested-only", "cut-outer", "cut-outer-then-result", "array-only", "cut-array", "cut-array-in-object", "mismatched", "unclosed-string", "too-deep",
-        "cut-deep", "cut-array-after-text", "cut-nested-array", "cut-in-double-brace", "text-braces", "multiline-text-braces", "unclosed-text-same-line",
-        "unclosed-text-two-results", "unescaped-quote", "cut-array-of-arrays", "cut-unquoted-key"])
-def test_nested_result_is_never_used(caplog, text):
+    f'```json\n{{"example": {INNER}\n```\n{OK}',
+    # 해석기가 처리하지 못하는 깊은 중첩도 예외 없이 버린다
+    '{"a":' * 5000 + INNER + "}" * 5000,
+    "```json\n" + "[" * 5000 + INNER + "]" * 5000 + "\n```",
+], ids=["review1-nested-example", "review2-link-with-inch-mark", "review3-array-with-bracket-string", "review3-link-title-with-comma",
+        "review3-unquoted-key", "text-before", "braces-before", "array", "other-language-block", "one-line-block", "empty", "blank",
+        "cut-code-block", "cut-object-in-closed-block", "cut-object", "cut-outer", "cut-outer-in-block", "too-deep", "too-deep-in-block"])
+def test_anything_but_a_result_at_the_start_is_dropped(caplog, text):
     assert place_info.parse(text, SRC, "attraction") == place_info._not_found()
     assert drops(caplog) == ["no_json"]
 
 
 def test_result_cut_at_any_position_never_exposes_nested_value():
     outer = json.dumps({"note": '괄호 } 와 " 따옴표', "examples": [1, "글", [json.loads(INNER)]], "example": json.loads(INNER), "menu": []}, ensure_ascii=False, indent=2)
-    for text in (outer, f"[안내 12\"](https://example.com/a)\n```json\n{outer}\n```"):
+    for text in (outer, f"```json\n{outer}\n```"):
         assert all(place_info._first_json(text[:end]) is None for end in range(len(text) + 1))
 
 
-def test_menu_after_link_with_inch_mark_is_found_through_the_sdk(api, caplog):
-    """링크 글의 인치 표시를 JSON 문자열의 시작으로 읽지 않는다."""
+@pytest.mark.parametrize("before", ['[12" Pizza menu](https://example.com/menu)\n\n', '["Signature", 12" Pizza](https://example.com/menu)\n\n'],
+                         ids=["review2", "review3"])
+def test_link_before_the_json_is_dropped_through_the_sdk(api, caplog, before):
+    """프롬프트를 어기고 JSON 앞에 링크를 쓴 응답은 버리고, 그 이유를 no_json으로 남긴다."""
     part = message(api["response"])
-    part["text"] = '[12" Pizza menu](https://example.com/menu)\n\n```json\n{"found":true,"menu":[{"name":"Pizza","price":null}]}\n```'
-    part["annotations"][0].update(start_index=0, end_index=42, url="https://example.com/menu")
+    part["text"] = before + MENU
+    part["annotations"][0].update(start_index=0, end_index=len(before.strip()), url="https://example.com/menu")
+    info = lookup("restaurant")
+    assert info["status"] == "not_found" and info["menu"] == [] and drops(caplog) == ["no_json"]
+
+
+def test_menu_with_citation_after_the_code_block_is_found_through_the_sdk(api, caplog):
+    part = message(api["response"])
+    part["text"] = MENU + "\n출처: ([Pizza menu](https://example.com/menu))"
+    part["annotations"][0].update(start_index=len(MENU) + 5, end_index=len(part["text"]), url="https://example.com/menu")
     info = lookup("restaurant")
     assert info["status"] == "found" and info["menu"] == [{"name": "Pizza", "price": None}] and drops(caplog) == []
 

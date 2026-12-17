@@ -40,11 +40,6 @@ DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 DAY_KO = dict(zip(DAYS, "월화수목금토일"))
 _HOURS = re.compile(r"^(\d{1,2}):(\d{2})\s*[-~–]\s*(\d{1,2}):(\d{2})$")
 _PRICE = re.compile(r"^[\d,]{3,9}원$")
-_BRACKET = re.compile(r"[{}\[\]]")
-_STRING = r'"(?:\\.|[^"\\])*"'
-_JSON_TOKEN = re.compile(rf"{_STRING}|[{{}}\[\]]", re.S)
-# JSON으로 볼 괄호: {"…, [{…, ["값", …. 나머지({장소}, [12" 메뉴](주소) 등)는 일반 글의 괄호로 보고 해석하지 않는다.
-_JSON_START = re.compile(rf'\{{\s*"|\[\s*(?:\{{|(?:{_STRING}|-?\d[\d.]*|true|false|null)\s*,)', re.S)
 
 # 결과를 쓰지 못한 이유. 로그에는 이 이름만 남긴다. 뜻은 backend/README.md에 적는다.
 NO_JSON = "no_json"
@@ -207,57 +202,28 @@ def _drop(reason: str) -> dict:
     return _not_found()
 
 
-def _after_broken_json(text: str, start: int) -> int | None:
-    """깨진 JSON이 닫힌 줄의 다음 줄 위치. 닫히지 않거나 짝이 틀리면(잘린 응답 등) None."""
-    closers = []
-    for m in _JSON_TOKEN.finditer(text, start):
-        token = m.group()
-        if token in ("{", "["):
-            closers.append("}" if token == "{" else "]")
-        elif token in ("}", "]"):
-            if token != closers.pop():
-                return None
-            if not closers:
-                return text.find("\n", m.end()) + 1 or None
-    return None
-
-
 def _first_json(text: str) -> dict | None:
-    """글의 맨 바깥에 있는 객체 중 "found"가 있는 첫 JSON 객체를 읽는다. 앞뒤에 글, 링크, 코드 블록이 있어도 된다.
-    JSON의 끝은 해석기가 정하고, 해석한 값은 통째로 건너뛰어 안쪽 객체를 결과로 보지 않는다. 애매하면 버린다."""
-    text, decoder, pos = text or "", json.JSONDecoder(), 0
-    opened, opened_at = "", 0  # 아직 닫히지 않은 일반 글 괄호들, 마지막으로 연 위치
-    held = []  # 열린 글 괄호 뒤에서 찾은 결과 [(열린 괄호 수, 객체)]. 나중에 그 괄호가 닫히면 안쪽이었으므로 버린다
-    while m := _BRACKET.search(text, pos):
-        start, pos = m.span()
-        bracket = m.group()
-        if bracket in "}]":
-            depth = opened.rfind("{" if bracket == "}" else "[")
-            if depth >= 0:
-                opened = opened[:depth]
-                while held and held[-1][0] > depth:
-                    held.pop()
-            continue
-        if not _JSON_START.match(text, start):
-            opened += bracket
-            opened_at = start
-            continue
-        try:
-            data, pos = decoder.raw_decode(text, start)
-        except (ValueError, RecursionError):
-            pos = _after_broken_json(text, start)
-            if pos is None:  # 끝까지 닫히지 않은 JSON: 그 안의 값은 쓰지 않고, 앞에서 찾아 둔 후보만 남긴다
-                break
-            continue
-        if not isinstance(data, dict) or "found" not in data:
-            continue
-        if not opened:
-            return data
-        between = text[opened_at:start]
-        before = between.rstrip()
-        if "\n" in between[len(before):] and before[-1] not in ",:[{":  # 새 줄에서 시작하고 앞 글의 값이 아닐 때만 후보로 둔다
-            held.append((len(opened), data))
-    return held[0][1] if len(held) == 1 else None
+    """프롬프트가 정한 자리, 곧 응답의 맨 앞에 있는 JSON 객체 하나만 읽는다. 다른 자리는 찾지 않는다.
+    - 맨 앞이 ``` 또는 ```json 코드 블록이면 닫는 ``` 줄까지의 내용 전체를 JSON으로 읽는다. 닫는 줄이 없으면(잘림) 버린다.
+    - 맨 앞이 {이면 그 자리에서 객체 하나를 읽는다. 뒤에 붙은 출처 인용 등은 보지 않는다.
+    최상위 객체 하나만 읽으므로 중첩·배열 안의 값이 결과가 되지 않는다. "found"가 없거나 해석에 실패하면 None."""
+    text = (text or "").strip()
+    try:
+        if text.startswith("```"):
+            first, *lines = text.split("\n")
+            if first.strip().lower() not in ("```", "```json"):
+                return None
+            end = next((i for i, line in enumerate(lines) if line.strip() == "```"), None)
+            if end is None:
+                return None
+            data = json.loads("\n".join(lines[:end]))
+        elif text.startswith("{"):
+            data, _ = json.JSONDecoder().raw_decode(text)
+        else:
+            return None
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) and "found" in data else None
 
 
 def parse(text: str, sources: list[dict], kind: str) -> dict:
