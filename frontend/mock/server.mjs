@@ -1,7 +1,7 @@
 // docs/API.md 를 따르는 개발용 목(mock) 백엔드. 실제 모델·DB 없이 화면 흐름을 확인한다.
 //   node mock/server.mjs   (PORT 기본 8000)
 // 시나리오 키워드: "날씨" → 날씨 답변 + 초안 제안 / "네, 작성해" → 초안 + 맛집 폼 제안 /
-//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan) / regenerate:true → 마지막 쌍 교체
+//   food_request → 일자별 맛집 / "오류" → 첫 시도 실패, retry:true 면 성공 / "429" → 요청 제한 / "계획 짜줘" → 조건 질문, "조건 입력 완료" → 요약+동의(plan), "당일치기" → 당일치기 요약+동의(plan), "3박"·"6명" → 지원 범위 안내 / regenerate:true → 마지막 쌍 교체
 import http from "node:http";
 import crypto from "node:crypto";
 
@@ -54,9 +54,26 @@ function build(body) {
       trace: trace([{ step: 1, tool: "save_trip_info", args: { destination: "경주", start_date: "2026-11-14", nights: 2, adults: 2, need_stay: true }, status: "success", note: "여행 조건 저장 — 필수 항목 모두 수집" }]),
     };
   }
+  if (q.includes("3박") || q.includes("6명")) {
+    const text = q.includes("3박")
+      ? "여행 기간은 당일치기부터 최대 2박 3일까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요."
+      : "인원은 성인과 아동을 합쳐 최대 5명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요.";
+    const args = q.includes("3박") ? { nights: 3 } : { adults: 6 };
+    return {
+      content: text, question: q, offer: false, draft: null, food: null, error: false,
+      trace: trace([{ step: 1, tool: "save_trip_info", args, status: "error", errors: [text], note: "여행 조건 저장 — 빠진 항목: 목적지, 출발일, 몇 박인지, 성인 인원, 숙소 조회가 필요한지" }]),
+    };
+  }
+  if (q.includes("당일치기")) {
+    return {
+      content: "**여행 조건을 정리했어요**\n- 목적지: 경주\n- 일정: 2026-11-14 (당일치기)\n- 인원: 성인 3명, 아동 2명\n\n이 조건으로 **여행 계획을 작성**할까요? 바꿀 내용이 있으면 말씀해 주세요.",
+      question: q, offer: "plan", draft: null, food: null, error: false,
+      trace: trace([{ step: 1, tool: "save_trip_info", args: { destination: "경주", start_date: "2026-11-14", nights: 0, adults: 3, children: 2 }, status: "success", note: "여행 조건 저장 — 필수 항목 모두 수집" }]),
+    };
+  }
   if (q.includes("계획") && (q.includes("짜줘") || q.includes("세워"))) {
     return {
-      content: "계획을 세우려면 몇 가지만 알려 주세요.\n1. 목적지\n2. 출발일과 몇 박인지\n3. 성인 인원\n4. 숙소 조회가 필요한지\n\n(선택) 아동 동반, 예산, 취향도 알려 주시면 반영할게요. 모두 정하셨으면 '조건 입력 완료'라고 말씀해 주세요.",
+      content: "계획을 세우려면 몇 가지만 알려 주세요.\n1. 목적지\n2. 출발일과 몇 박인지(당일치기~최대 2박 3일)\n3. 성인 인원(아동과 합쳐 최대 5명)\n4. 숙소 조회가 필요한지(1박 이상일 때)\n\n(선택) 아동 동반, 예산, 취향도 알려 주시면 반영할게요. 모두 정하셨으면 '조건 입력 완료'라고 말씀해 주세요.",
       question: q, offer: false, draft: null, food: null, error: false,
       trace: trace([{ step: 1, tool: "save_trip_info", args: {}, status: "success", note: "여행 조건 저장 — 빠진 항목: 목적지, 출발일, 몇 박인지, 성인 인원, 숙소 조회가 필요한지" }]),
     };
