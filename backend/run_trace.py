@@ -17,9 +17,9 @@ END_LABELS = {
     "weather": "날씨 조회 후 답했다",
     "stays": "숙소 조회 후 답했다(마이리얼트립 조회 결과만 근거)",
     "info": "장소 정보를 웹검색으로 조회해 답했다(출처가 있는 값만 근거)",
-    "trip_ask": "여행 조건 수집 중: 빠진 항목을 사용자에게 물었다",
+    "trip_ask": "여행 조건 수집 중: 빠지거나 지원하지 않는 항목을 사용자에게 물었다",
     "trip_confirm": "여행 조건 수집 완료: 요약을 보여 주고 작성 동의를 받는다",
-    "plan": "동의 후 장소·날씨·숙소를 조회해 여행 계획을 작성했다(조회 결과만 근거)",
+    "plan": "동의 후 필요한 정보를 조회해 여행 계획을 작성했다(조회 결과만 근거)",
     "weather_none": "날씨 값을 쓸 수 없어 예보 없음·확인 필요로 답했다",
 }
 
@@ -30,10 +30,12 @@ _STAY_ID = re.compile(r"accommodation\.myrealtrip\.com/union/products/(\d+)")
 def _step_note(prev: dict | None, log: dict) -> str:
     """무엇을 / 왜 다시 검색했는지를 기록 값(인자·결과 건수)만으로 설명한다. 모델의 생각은 쓰지 않는다."""
     if log["status"] == "skipped":
-        return "같은 인자 반복이라 실행하지 않음"
+        return log.get("reason") or "같은 인자 반복이라 실행하지 않음"
     if log["tool"] == "save_trip_info":
         return "여행 조건 저장" + (f" — 빠진 항목: {', '.join(log['missing'])}" if log.get("missing") else " — 필수 항목 모두 수집")
     if log["tool"] == "confirm_trip_plan":
+        if log["status"] == "error":
+            return "계획을 작성하지 않음 — 조건을 다시 확인해야 함"
         return "사용자 동의 확인 — 이후 조회한 결과만 근거로 계획 작성"
     if log["tool"] == "draft_travel_plan":
         return "사용자 동의 후 초안 작성 — 검사를 통과한 결과만 근거로 사용"
@@ -57,7 +59,9 @@ def _step_note(prev: dict | None, log: dict) -> str:
 def _end_reason(logs: list[dict], limit_hit: bool) -> str:
     if not logs:
         return "no_tool"
-    if any(l["tool"] == "confirm_trip_plan" for l in logs):
+    if logs[-1]["tool"] == "confirm_trip_plan" and logs[-1]["status"] == "error":
+        return "trip_ask"
+    if any(l["tool"] == "confirm_trip_plan" and l["status"] == "success" for l in logs):
         return "limit" if limit_hit else "plan"
     if logs[-1]["tool"] == "save_trip_info":
         return "trip_ask" if logs[-1].get("missing") else "trip_confirm"

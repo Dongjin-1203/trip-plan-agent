@@ -5,6 +5,7 @@ import pytest
 from langchain_core.messages import AIMessageChunk
 
 import chatbot
+import config
 import place_info
 import stays
 import tools
@@ -52,7 +53,7 @@ def test_changing_a_condition_reopens_confirmation():
     trip["stage"] = "done"
     same, _, _ = trip_plan.update(trip, {"destination": "제주"})
     assert same["stage"] == "done"  # 같은 값을 다시 말해도 바뀌지 않는다
-    changed, _, _ = trip_plan.update(trip, {"nights": 3})
+    changed, _, _ = trip_plan.update(trip, {"nights": 1})
     assert changed["stage"] == "intake"
 
 
@@ -61,6 +62,77 @@ def test_summary_has_dates_and_question():
     text = trip_plan.summary(trip)
     assert "2박 3일" in text and "성인 2명, 아동 1명" in text and "1인 30만원" in text and "작성**할까요" in text
     assert trip_plan.check_out(trip) > START
+
+
+# ── 지원 범위: 당일치기~2박 3일, 성인+아동 최대 5명 ──
+@pytest.mark.parametrize("nights", [0, 1, 2])
+def test_supported_nights_are_saved(nights):
+    trip, errors, _ = trip_plan.update(None, {**FULL, "nights": nights})
+    assert errors == [] and trip["nights"] == nights and trip_plan.complete(trip)
+
+
+@pytest.mark.parametrize("nights", [3, 13])
+def test_nights_over_limit_are_refused_not_reduced(nights):
+    trip, errors, _ = trip_plan.update(None, {**FULL, "nights": nights})
+    assert errors == [trip_plan.NIGHTS_LIMIT] and "2박 3일" in errors[0]
+    assert "nights" not in trip and trip_plan.missing(trip) == ["몇 박인지"]
+
+
+def test_negative_nights_are_refused():
+    trip, errors, _ = trip_plan.update(None, {"nights": -1})
+    assert len(errors) == 1 and "nights" not in trip
+
+
+@pytest.mark.parametrize("people", [{"adults": 1}, {"adults": 5}, {"adults": 5, "children": 0}, {"adults": 3, "children": 2}, {"adults": 1, "children": 4}])
+def test_up_to_five_people_are_saved(people):
+    trip, errors, _ = trip_plan.update(None, people)
+    assert errors == [] and people.items() <= trip.items()
+
+
+@pytest.mark.parametrize("people", [{"adults": 6}, {"adults": 5, "children": 1}, {"adults": 1, "children": 5}, {"children": 5}])
+def test_six_people_are_refused(people):
+    """아동만 먼저 말해도 성인이 최소 1명은 있으므로 5명이면 이미 범위를 넘는다."""
+    trip, errors, _ = trip_plan.update(None, people)
+    assert errors == [trip_plan.PEOPLE_LIMIT] and "5명" in errors[0] and trip == {"stage": "intake"}
+
+
+def test_people_told_separately_are_counted_together():
+    trip, _, _ = trip_plan.update(None, {"adults": 4})
+    trip, errors, _ = trip_plan.update(trip, {"children": 2})
+    assert errors == [trip_plan.PEOPLE_LIMIT] and trip["adults"] == 4 and "children" not in trip
+    trip, errors, _ = trip_plan.update(trip, {"children": 1})
+    assert errors == [] and trip["children"] == 1
+    trip, errors, _ = trip_plan.update(trip, {"adults": 3, "children": 2})  # 둘을 함께 바꾸면 새 값끼리 더한다
+    assert errors == [] and (trip["adults"], trip["children"]) == (3, 2)
+
+
+@pytest.mark.parametrize("args", [{"adults": 0}, {"adults": 0, "children": 2}])
+def test_at_least_one_adult_is_required(args):
+    trip, errors, _ = trip_plan.update(None, args)
+    assert len(errors) == 1 and "성인" in errors[0] and "성인 인원" in trip_plan.missing(trip)
+
+
+def test_day_trip_does_not_need_a_stay_answer():
+    trip, errors, _ = trip_plan.update(None, {"destination": "강릉", "start_date": START, "nights": 0, "adults": 2})
+    assert errors == [] and trip_plan.complete(trip) and not trip_plan.needs_stay(trip)
+    assert trip_plan.check_out(trip) == START  # 출발일과 귀가일이 같다
+    text = trip_plan.summary(trip)
+    assert f"{START} (당일치기)" in text and "숙소" not in text and "0박" not in text
+
+
+def test_day_trip_changed_to_overnight_asks_about_stay_again():
+    trip, _, _ = trip_plan.update(None, {**FULL, "nights": 0, "need_stay": False})
+    trip["stage"] = "confirm"
+    trip, _, _ = trip_plan.update(trip, {"nights": 1})
+    assert trip["stage"] == "intake" and trip_plan.missing(trip) == ["숙소 조회가 필요한지"]
+
+
+def test_model_instructions_state_the_same_limits_as_the_code():
+    limits = ("당일치기부터 최대 2박 3일", "최대 5명")
+    assert (config.MAX_TRIP_NIGHTS, config.MAX_TRAVELERS) == (2, 5)
+    for text in (config.SYSTEM_PROMPT, trip_plan.save_trip_info.description):
+        assert all(x in text for x in limits)
+    assert "{" not in config.SYSTEM_PROMPT  # f-string 값이 모두 채워졌다
 
 
 # ── 에이전트 흐름 (모델·외부 호출은 가짜) ──
@@ -151,3 +223,110 @@ def test_plan_with_unlisted_link_is_flagged(llm, monkeypatch):
 def test_confirm_before_ready_is_an_error(llm):
     msg, log, facts = chatbot._run_trip_tool({"name": "confirm_trip_plan", "args": {}, "id": "x"}, {"trip": {"stage": "intake"}})
     assert log["status"] == "error" and msg.content.startswith("도구 오류") and facts["trip"]["stage"] == "intake"
+
+
+# ── 지원 범위 흐름 (모델·외부 호출은 가짜) ──
+@pytest.fixture
+def lookups(monkeypatch):
+    """장소·날씨·숙소 조회를 가짜로 바꾸고 숙소 조회 호출을 기록한다."""
+    calls = []
+    monkeypatch.setattr(tools, "_search", lambda region, category: [{"name": "경포대", "address": "강릉", "map_link": "http://place.map.kakao.com/1", "x": "128.9", "y": "37.8"}])
+    monkeypatch.setattr(weather, "forecast", lambda region, date: {"status": "ok", "source": "t", "queried_at": "q", "region": region, "date": START, "weekday": "토", "temp_max": 18.0, "temp_min": 10.0, "precip_prob": 10, "units": {}})
+
+    def fake_stays(*args):
+        calls.append(args)
+        return {"stays": [], "source": "s", "queried_at": "q", "params": {}}
+
+    monkeypatch.setattr(stays, "search_stays", fake_stays)
+    return calls
+
+
+def compose(llm, trip, *, stay_call):
+    llm.script = [
+        ("tool", "confirm_trip_plan", {}),
+        ("tool", "search_places", {"region": "강릉", "category": "관광지"}),
+        ("tool", "get_weather", {"region": "강릉", "date": START}),
+        *([("tool", "find_stays", {"keyword": "강릉", "check_in": START, "check_out": trip_plan.check_out(trip), "adults": 2})] if stay_call else []),
+        ("text", "## 여행 개요\n[경포대](http://place.map.kakao.com/1)"),
+    ]
+    _, final = run("네", {"trip": {**trip, "stage": "confirm"}}, offer_pending="plan")
+    assert llm.script == []  # 준비한 모델 응답을 모두 썼다(중간에 끝나지 않았다)
+    return final
+
+
+def test_day_trip_goes_from_request_to_plan_without_stays(llm, lookups):
+    llm.script = [("tool", "save_trip_info", {"destination": "강릉", "start_date": START, "nights": 0, "adults": 3, "children": 2})]
+    _, asked = run("강릉 당일치기, 성인 3명 아이 2명", {})
+    assert asked["offer"] == "plan" and "당일치기" in asked["answer"] and "숙소" not in asked["answer"]
+    final = compose(llm, asked["facts"]["trip"], stay_call=False)
+    assert final["facts"]["trip"]["stage"] == "done" and lookups == []
+    assert {s["status"] for s in final["trace"]["steps"]} <= {"success", "ok"}
+
+
+def test_find_stays_is_blocked_while_composing_a_day_trip(llm, lookups):
+    """모델이 지시를 어기고 숙소 도구를 불러도 조회하지 않고, 오류로 처리하지 않는다."""
+    trip, _, _ = trip_plan.update(None, {**FULL, "nights": 0})
+    final = compose(llm, trip, stay_call=True)
+    step = final["trace"]["steps"][-1]
+    assert lookups == [] and step["tool"] == "find_stays" and step["status"] == "skipped" and "숙소가 필요 없는" in step["note"]
+    assert final["facts"]["trip"]["stage"] == "done" and final["answer"].startswith("## 여행 개요")
+    msg, _ = chatbot._skip_stay({"name": "find_stays", "args": {}, "id": "x"})
+    assert "오류" not in msg.content
+
+
+@pytest.mark.parametrize("nights", [1, 2])
+def test_overnight_trip_still_looks_up_stays(llm, lookups, nights):
+    trip, _, _ = trip_plan.update(None, {**FULL, "nights": nights})
+    compose(llm, trip, stay_call=True)
+    assert len(lookups) == 1 and lookups[0][1:3] == (START, trip_plan.check_out(trip))
+
+
+def test_overnight_trip_without_stay_is_not_looked_up(llm, lookups):
+    trip, _, _ = trip_plan.update(None, {**FULL, "need_stay": False})
+    compose(llm, trip, stay_call=True)
+    assert lookups == []
+
+
+def test_confirm_guide_mentions_stays_only_when_needed():
+    def guide(**changes):
+        trip, _, _ = trip_plan.update(None, {**FULL, **changes})
+        msg, _, _ = chatbot._run_trip_tool({"name": "confirm_trip_plan", "args": {}, "id": "x"}, {"trip": {**trip, "stage": "confirm"}})
+        return msg.content
+
+    day = guide(nights=0)
+    assert "find_stays(" not in day and "당일치기이므로" in day and f"dates=['{START}']" in day
+    assert "find_stays(keyword=제주" in guide(nights=1)
+
+
+def test_refused_change_is_explained_before_the_unchanged_summary(llm):
+    trip, _, _ = trip_plan.update(None, FULL)
+    trip["stage"] = "confirm"
+    llm.script = [("tool", "save_trip_info", {"nights": 3})]
+    _, final = run("3박으로 바꿔줘", {"trip": trip}, offer_pending="plan")
+    assert final["answer"].startswith(trip_plan.NIGHTS_LIMIT) and "2박 3일)" in final["answer"]
+    assert final["offer"] == "plan" and final["facts"]["trip"]["nights"] == 2
+
+
+def test_refusal_is_shown_even_if_the_model_shrinks_the_value_itself(llm):
+    llm.script = [("tool", "save_trip_info", {**FULL, "adults": 6}), ("tool", "save_trip_info", {"adults": 5})]
+    _, final = run("제주 2박, 어른 6명", {})
+    assert final["answer"].startswith(trip_plan.PEOPLE_LIMIT) and "성인 5명" in final["answer"]
+
+
+def test_corrected_date_error_is_not_shown_in_summary(llm):
+    llm.script = [("tool", "save_trip_info", {**FULL, "start_date": "언젠가"}), ("tool", "save_trip_info", {"start_date": START})]
+    _, final = run("제주", {})
+    assert final["answer"].startswith("**여행 조건을 정리했어요**")
+
+
+@pytest.mark.parametrize("old,lost,message", [
+    ({"nights": 5}, "몇 박인지", trip_plan.NIGHTS_LIMIT),
+    ({"adults": 4, "children": 4}, "성인 인원", trip_plan.PEOPLE_LIMIT),
+])
+def test_old_conversation_over_the_limit_is_not_composed(llm, lookups, old, lost, message):
+    """범위를 좁히기 전에 저장된 조건에 동의해도 계획으로 이어지지 않는다."""
+    llm.script = [("tool", "confirm_trip_plan", {}), ("text", message)]
+    _, final = run("네", {"trip": {**FULL, **old, "stage": "confirm"}}, offer_pending="plan")
+    trip = final["facts"]["trip"]
+    assert trip["stage"] == "intake" and trip_plan.missing(trip) == [lost]
+    assert final["trace"]["steps"][0]["errors"] == [message] and "수집 중" in final["trace"]["end"]

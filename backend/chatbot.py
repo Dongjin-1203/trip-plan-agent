@@ -137,14 +137,23 @@ def _run_trip_tool(call: dict, facts: dict) -> tuple[ToolMessage, dict, dict]:
         if not trip_plan.complete(trip) or trip.get("stage") != "confirm":
             log = {"tool": call["name"], "args": args, "status": "error"}
             return ToolMessage(content="도구 오류: 작성 동의를 받을 조건이 아직 준비되지 않았습니다.", tool_call_id=call["id"]), log, facts
+        supported, errors = trip_plan.drop_unsupported(trip)
+        if errors:  # 범위를 좁히기 전에 저장된 조건에 동의한 경우. 계획으로 이어가지 않고 다시 묻는다.
+            log = {"tool": call["name"], "args": args, "status": "error", "errors": errors}
+            content = "도구 오류: 저장된 조건이 지원 범위를 넘어 계획을 작성할 수 없습니다. 일정을 쓰지 말고 다음 문구를 사용자에게 그대로 알린다: " + " ".join(errors)
+            return ToolMessage(content=content, tool_call_id=call["id"]), log, {**facts, "trip": {**supported, "stage": "intake"}}
         trip = {**trip, "stage": "compose"}
         start = date.fromisoformat(trip["start_date"])
         days = [(start + timedelta(days=i)).isoformat() for i in range(trip["nights"] + 1)]
-        stay = (
-            f"3) find_stays(keyword={trip['destination']}, check_in={trip['start_date']}, check_out={trip_plan.check_out(trip)}, "
-            f"adults={trip['adults']}, children={trip.get('children', 0)}, domestic는 국내면 true) — 숙소 조회가 필요하므로 호출한다."
-            if trip["need_stay"] else "3) 숙소 조회는 필요 없다고 했으므로 find_stays를 호출하지 않는다."
-        )
+        if trip["nights"] == 0:
+            stay = "3) 당일치기이므로 find_stays를 호출하지 않는다. 출발일 하루 일정만 쓰고, 숙소·숙박비 항목은 넣지 않으며 숙소가 없다고 다시 묻지 않는다."
+        elif trip_plan.needs_stay(trip):
+            stay = (
+                f"3) find_stays(keyword={trip['destination']}, check_in={trip['start_date']}, check_out={trip_plan.check_out(trip)}, "
+                f"adults={trip['adults']}, children={trip.get('children', 0)}, domestic는 국내면 true) — 숙소 조회가 필요하므로 호출한다."
+            )
+        else:
+            stay = "3) 숙소 조회는 필요 없다고 했으므로 find_stays를 호출하지 않는다."
         guide = (
             "동의를 받았다. 이제 아래 순서로 조회한 뒤 조회한 값만 근거로 '출력 형식'에 맞춰 여행 계획을 텍스트로 쓴다. "
             f"1) search_places(region={trip['destination']}, category=관광지 등 필요한 종류)로 갈 만한 장소를 찾는다. "
@@ -159,17 +168,33 @@ def _run_trip_tool(call: dict, facts: dict) -> tuple[ToolMessage, dict, dict]:
     trip, errors, notes = trip_plan.update(facts.get("trip"), args)
     lacking = trip_plan.missing(trip)
     saved = {k: v for k, v in args.items() if v is not None}
-    log = {"tool": call["name"], "args": saved, "status": "error" if errors else "success", "missing": lacking}
+    log = {"tool": call["name"], "args": saved, "status": "error" if errors else "success", "missing": lacking, "errors": errors}
     if lacking:
         hint = "일정을 쓰지 말고 '빠진 항목'만 한 메시지에 모아 짧게 묻는다. 아동 동반·예산·취향은 선택이라 함께 물어봐도 된다."
     elif trip["stage"] == "intake":
         hint = "필수 항목이 모두 모였다. 아무것도 쓰지 말고 끝낸다. 시스템이 조건 요약과 작성 동의 질문을 보여준다."
     else:
         hint = "바뀐 조건이 없다."
+    if errors:
+        hint = "먼저 '오류' 문구를 사용자에게 그대로 알린다. 범위에 맞추려고 값을 줄여 다시 저장하지 않는다. " + hint
     content = json.dumps(
         {"저장된 조건": trip_plan.public(trip), "빠진 항목": lacking, "오류": errors, "알림": notes, "안내": hint}, ensure_ascii=False,
     )
     return ToolMessage(content=content, tool_call_id=call["id"]), log, {**facts, "trip": trip}
+
+
+def _skip_stay(call: dict) -> tuple[ToolMessage, dict]:
+    """숙소가 필요 없는 계획을 작성하는 중에 모델이 find_stays를 부르면 실행하지 않는다. 오류가 아니므로 재시도를 유도하지 않는다."""
+    log = {"tool": call["name"], "args": call["args"], "status": "skipped", "reason": "숙소가 필요 없는 계획이라 조회하지 않음"}
+    content = "숙소 조회를 생략했다. 이 계획에는 숙소가 필요 없다. 다시 호출하지 말고 숙소 없이 나머지 계획을 이어서 작성한다."
+    return ToolMessage(content=content, tool_call_id=call["id"]), log
+
+
+def _refusals(logs: list[dict], seen: int) -> list[str]:
+    """조건 요약 앞에 붙일 거절 문구. 지원 범위 거절은 모델이 같은 실행에서 값을 줄여 다시 저장했더라도 알린다.
+    그 밖의 오류는 고쳐서 다시 저장했을 수 있으므로 이번 응답(logs[seen:])에서 난 것만 알린다."""
+    errors = [e for i, log in enumerate(logs) for e in log.get("errors", []) if i >= seen or e in trip_plan.LIMIT_ERRORS]
+    return list(dict.fromkeys(errors))
 
 
 def _describe(call: dict) -> str:
@@ -347,6 +372,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 answer = draft["text"] + ("\n\n---\n" + FOOD_OFFER_TEXT if offer else "")
                 yield {"type": "final", "answer": answer, "trace": build_trace(logs, model_calls, draft["text"]), "facts": facts, "offer": offer, "draft": draft["view"]}
                 return
+            seen = len(logs)
             for call in response.tool_calls:
                 tool_cap, model_cap = _limits(facts)
                 if len(logs) >= tool_cap:
@@ -360,7 +386,9 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                     logs.append(log)
                     yield {"type": "status", "label": desc, "line": _result_line(log)}
                     continue
-                tool_message, log = _run_tool(call, done)
+                trip = facts.get("trip") or {}
+                skip = call["name"] == find_stays.name and trip.get("stage") == "compose" and not trip_plan.needs_stay(trip)
+                tool_message, log = _skip_stay(call) if skip else _run_tool(call, done)
                 messages.append(tool_message)
                 logs.append(log)
                 yield {"type": "status", "label": desc.replace("중:", "완료:"), "line": _result_line(log)}
@@ -375,7 +403,8 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
             if trip and trip["stage"] == "intake" and trip_plan.complete(trip):
                 # 필수 조건이 모두 모였다. 모델에 맡기지 않고 요약과 동의 질문을 고정 문구로 보여 준다.
                 facts = {**facts, "trip": {**trip, "stage": "confirm"}}
-                text = trip_plan.summary(trip)
+                # 거절한 값이 있으면 요약이 이전 조건으로 나간 이유를 먼저 알린다.
+                text = "\n\n".join([*_refusals(logs, seen), trip_plan.summary(trip)])
                 yield {"type": "token", "text": text}
                 yield {"type": "final", "answer": text, "trace": build_trace(logs, model_calls, text, False, *_limits(facts)), "facts": facts, "offer": "plan"}
                 return
