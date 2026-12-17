@@ -50,6 +50,12 @@ OFFER_NOTES = {
 }
 
 
+# 예전에 저장한 조건이 지원 범위를 넘는 대화(trip["reset"])에서 모델에게 주는 안내. 모델이 쓴 글은 화면에 내보내지 않는다.
+RESET_NOTE = (
+    "저장된 여행 조건이 지원 범위를 넘어 지워졌다. 이전 대화의 여행 계획을 이어 쓰거나 고치지 않는다. "
+    "사용자가 새 조건을 말하면 save_trip_info로 저장하고, 장소·날씨·숙소만 따로 묻는 질문이면 해당 조회 도구를 호출한다. 답변 문구는 시스템이 쓴다."
+)
+
 LIMIT_NOTICE = (
     "검색 호출 한도에 도달했다. 더 검색하지 말고 지금까지 조회된 결과로만 답한다. "
     "찾지 못했다면 찾지 못했다고 알리고, 조건(장소 종류나 범위)을 완화해도 되는지 묻는다."
@@ -131,47 +137,106 @@ def _limits(facts: dict) -> tuple[int, int]:
     return MAX_TOOL_CALLS, MAX_MODEL_CALLS
 
 
-def _run_trip_tool(call: dict, facts: dict) -> tuple[ToolMessage, dict, dict]:
-    """여행 계획 수립 도구(조건 저장·동의 확인)를 대화 상태(facts)에 반영한다. 반환: (모델에 돌려줄 메시지, 실행 기록, 새 facts)."""
+def _confirm_trip(call: dict, facts: dict) -> tuple[ToolMessage, dict, dict]:
+    """작성 동의를 대화 상태(facts)에 반영한다. 반환: (모델에 돌려줄 메시지, 실행 기록, 새 facts)."""
     args = call["args"]
-    if call["name"] == confirm_trip_plan.name:
-        trip = facts.get("trip")
-        if not trip_plan.complete(trip) or trip.get("stage") != "confirm":
-            log = {"tool": call["name"], "args": args, "status": "error"}
-            return ToolMessage(content="도구 오류: 작성 동의를 받을 조건이 아직 준비되지 않았습니다.", tool_call_id=call["id"]), log, facts
-        trip = {**trip, "stage": "compose"}
-        start = date.fromisoformat(trip["start_date"])
-        days = [(start + timedelta(days=i)).isoformat() for i in range(trip["nights"] + 1)]
+    trip = facts.get("trip")
+    if not trip_plan.complete(trip) or trip.get("stage") != "confirm":
+        log = {"tool": call["name"], "args": args, "status": "error"}
+        return ToolMessage(content="도구 오류: 작성 동의를 받을 조건이 아직 준비되지 않았습니다.", tool_call_id=call["id"]), log, facts
+    trip = {**trip, "stage": "compose"}
+    start = date.fromisoformat(trip["start_date"])
+    days = [(start + timedelta(days=i)).isoformat() for i in range(trip["nights"] + 1)]
+    if trip["nights"] == 0:
+        stay = "3) 당일치기이므로 find_stays를 호출하지 않는다. 출발일 하루 일정만 쓰고, 숙소·숙박비 항목은 넣지 않으며 숙소가 없다고 다시 묻지 않는다."
+    elif trip_plan.needs_stay(trip):
         stay = (
             f"3) find_stays(keyword={trip['destination']}, check_in={trip['start_date']}, check_out={trip_plan.check_out(trip)}, "
             f"adults={trip['adults']}, children={trip.get('children', 0)}, domestic는 국내면 true) — 숙소 조회가 필요하므로 호출한다."
-            if trip["need_stay"] else "3) 숙소 조회는 필요 없다고 했으므로 find_stays를 호출하지 않는다."
         )
-        guide = (
-            "동의를 받았다. 이제 아래 순서로 조회한 뒤 조회한 값만 근거로 '출력 형식'에 맞춰 여행 계획을 텍스트로 쓴다. "
-            f"1) search_places(region={trip['destination']}, category=관광지 등 필요한 종류)로 갈 만한 장소를 찾는다. "
-            f"2) get_weather(region={trip['destination']}, date={trip['start_date']})로 날씨를 확인한다. {stay} "
-            f"4) 일정에 넣을 관광지를 search_places 결과에서 최대 6곳 골라 get_places_info(kind=attraction, dates={days})로 운영시간과 휴무를 확인한다. "
-            "식당을 일정에 넣으려면 search_places로 맛집을 찾은 뒤 get_places_info(kind=restaurant)로 메뉴를 확인한다. 휴무인 날에는 그 장소를 넣지 않는다. "
-            "예보 범위 밖이거나 도구 오류가 있으면 그 사실을 밝히고 해당 부분은 '확인 필요'로 적는다."
-        )
-        content = json.dumps({"확정된 조건": trip_plan.public(trip), "안내": guide}, ensure_ascii=False)
-        return ToolMessage(content=content, tool_call_id=call["id"]), {"tool": call["name"], "args": args, "status": "success"}, {**facts, "trip": trip}
+    else:
+        stay = "3) 숙소 조회는 필요 없다고 했으므로 find_stays를 호출하지 않는다."
+    guide = (
+        "동의를 받았다. 이제 아래 순서로 조회한 뒤 조회한 값만 근거로 '출력 형식'에 맞춰 여행 계획을 텍스트로 쓴다. "
+        f"1) search_places(region={trip['destination']}, category=관광지 등 필요한 종류)로 갈 만한 장소를 찾는다. "
+        f"2) get_weather(region={trip['destination']}, date={trip['start_date']})로 날씨를 확인한다. {stay} "
+        f"4) 일정에 넣을 관광지를 search_places 결과에서 최대 6곳 골라 get_places_info(kind=attraction, dates={days})로 운영시간과 휴무를 확인한다. "
+        "식당을 일정에 넣으려면 search_places로 맛집을 찾은 뒤 get_places_info(kind=restaurant)로 메뉴를 확인한다. 휴무인 날에는 그 장소를 넣지 않는다. "
+        "예보 범위 밖이거나 도구 오류가 있으면 그 사실을 밝히고 해당 부분은 '확인 필요'로 적는다."
+    )
+    content = json.dumps({"확정된 조건": trip_plan.public(trip), "안내": guide}, ensure_ascii=False)
+    return ToolMessage(content=content, tool_call_id=call["id"]), {"tool": call["name"], "args": args, "status": "success"}, {**facts, "trip": trip}
 
-    trip, errors, notes = trip_plan.update(facts.get("trip"), args)
-    lacking = trip_plan.missing(trip)
-    saved = {k: v for k, v in args.items() if v is not None}
-    log = {"tool": call["name"], "args": saved, "status": "error" if errors else "success", "missing": lacking}
+
+def _saved_trip(call: dict, errors: list[str], applied: trip_plan.Applied) -> tuple[ToolMessage, dict]:
+    """조건 저장 호출 하나의 결과. 조건과 빠진 항목은 이번 턴의 저장을 모두 반영한 최종 상태다."""
+    trip, lacking = applied.trip, trip_plan.missing(applied.trip)
+    saved = {k: v for k, v in call["args"].items() if v is not None}
+    log = {"tool": call["name"], "args": saved, "status": "error" if errors else "success", "missing": lacking, "errors": errors}
     if lacking:
         hint = "일정을 쓰지 말고 '빠진 항목'만 한 메시지에 모아 짧게 묻는다. 아동 동반·예산·취향은 선택이라 함께 물어봐도 된다."
     elif trip["stage"] == "intake":
         hint = "필수 항목이 모두 모였다. 아무것도 쓰지 말고 끝낸다. 시스템이 조건 요약과 작성 동의 질문을 보여준다."
     else:
         hint = "바뀐 조건이 없다."
+    if errors:
+        hint = "'오류'가 난 항목은 사용자가 말한 뜻 그대로 표기만 고쳐 다시 저장하거나, 문구를 사용자에게 그대로 알린다. " + hint
     content = json.dumps(
-        {"저장된 조건": trip_plan.public(trip), "빠진 항목": lacking, "오류": errors, "알림": notes, "안내": hint}, ensure_ascii=False,
+        {"저장된 조건": trip_plan.public(trip), "빠진 항목": lacking, "오류": errors, "알림": applied.notes, "안내": hint}, ensure_ascii=False,
     )
-    return ToolMessage(content=content, tool_call_id=call["id"]), log, {**facts, "trip": trip}
+    return ToolMessage(content=content, tool_call_id=call["id"]), log
+
+
+def _stay_skip_reason(trip: dict, trip_turn: bool) -> str | None:
+    """여행 계획에 속한 숙소 조회를 실행하지 않을 이유. 계획과 무관한 단독 숙소 조회면 None이다.
+    trip_turn: 이번 턴에 모델이 계획 수립 도구(조건 저장·동의)를 불렀는지."""
+    stage = trip.get("stage")
+    if stage != "compose" and not trip_turn:
+        return None
+    if stage not in ("compose", "done"):
+        return "여행 계획 작성 동의를 받기 전이라 조회하지 않음"
+    return None if trip_plan.needs_stay(trip) else "숙소가 필요 없는 계획이라 조회하지 않음"
+
+
+def _skip_stay(call: dict, reason: str) -> tuple[ToolMessage, dict]:
+    """조회를 건너뛴 결과. 오류가 아니므로 재시도를 유도하지 않는다."""
+    log = {"tool": call["name"], "args": call["args"], "status": "skipped", "reason": reason}
+    content = f"숙소 조회를 생략했다({reason}). 이번 답변에서는 다시 호출하지 말고 숙소 없이 이어서 진행한다."
+    return ToolMessage(content=content, tool_call_id=call["id"]), log
+
+
+def _info_text(info: dict) -> str:
+    """장소 정보 한 건을 한 줄로 쓴다. 값이 없으면 '확인 필요'다."""
+    parts = []
+    for label, value in place_info.compact_for_model(info).items():
+        if label in ("장소", "상태"):
+            continue
+        if isinstance(value, dict):
+            value = [f"{k} {v}" for k, v in value.items()]
+        parts.append(f"{label}: {', '.join(value) if isinstance(value, list) else value}")
+    return " · ".join(parts) or "확인 필요"
+
+
+def _lookup_text(logs: list[dict]) -> str:
+    """조회 결과를 모델 없이 글로 만든다. 예전 계획을 이어 쓰지 못하게 모델 글을 내보내지 않는 대화에서 쓴다."""
+    lines = []
+    for log in logs:
+        if log["tool"] in trip_plan.TRIP_TOOLS or log["status"] == "skipped":
+            continue
+        for st in log.get("stays", []):
+            lines.append(f"- [{st['name']}]({st['booking_link']})" + (f" · {st['price']}" if st.get("price") else ""))
+        for p in log.get("places", []):
+            lines.append(f"- [{p['name']}]({p['map_link']}) · {p['address']}")
+        for info in log.get("infos", []):
+            lines.append(f"- {info['name']} · {_info_text(info)}")
+        if log["tool"] == "get_weather" and log["status"] == "ok":
+            w = log["result"]
+            lines.append(f"- {w['region']} {w['date']}({w['weekday']}) · 최고 {w['temp_max']}°C · 최저 {w['temp_min']}°C · 강수확률 {w['precip_prob']}% (출처: {w['source']})")
+        elif not log.get("count"):
+            lines.append("- 조회 결과를 찾지 못했어요.")
+    if any(log.get("stays") for log in logs):
+        lines.append("\n숙소 가격은 조회 시점 기준이며 바뀔 수 있어요. 최종 가격은 예약 페이지에서 확인해 주세요.")
+    return "조회한 결과예요.\n" + "\n".join(lines) if lines else ""
 
 
 def _describe(call: dict) -> str:
@@ -194,8 +259,8 @@ def _result_line(log: dict) -> str:
     return f"→ {log['status']} ({detail})" if "count" in log else f"→ {log['status']}"
 
 
-def _stream_model(runner, messages):
-    """모델을 스트리밍으로 호출한다. 텍스트 답변이면 토큰을 내보내고, 끝에 합쳐진 전체 메시지를 반환한다.
+def _stream_model(runner, messages, show: bool = True):
+    """모델을 스트리밍으로 호출한다. 텍스트 답변이면 토큰을 내보내고(show=False면 내보내지 않는다), 끝에 합쳐진 전체 메시지를 반환한다.
     도구 호출 응답은 화면에 내보내지 않고 모아서 반환한다."""
     full = None
     mode = None  # 첫 의미 있는 조각으로 정한다: "text"(답변) 또는 "tool"(도구 호출)
@@ -205,7 +270,9 @@ def _stream_model(runner, messages):
             if chunk.tool_call_chunks:
                 mode = "tool"
             elif chunk.text:
-                mode = "text"
+                mode = "text" if show else "hidden"
+                if not show:
+                    continue
                 yield {"type": "status", "label": "✍️ 답변 작성 중...", "line": ""}
         if mode == "text" and chunk.text:
             yield {"type": "token", "text": chunk.text}
@@ -259,7 +326,20 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     # 대기 중인 제안의 종류: "draft"(초안 작성) 또는 "food"(맛집 추천). 옛 세션의 True는 draft다.
     kind = ("draft" if offer_pending is True else offer_pending) or None
     system = SYSTEM_PROMPT + "\n" + today_note
-    if kind:
+    track = facts is not None  # facts를 넘긴 호출자(웹 화면)만 계획 수립·초안 제안 흐름을 쓴다.
+    facts = dict(facts or {})
+    saves: list[list[dict]] = []  # 이번 턴에 나온 조건 저장 호출의 인자 전부(모델 응답별). 매번 턴 시작 조건에서 최종 상태를 다시 계산한다.
+    refused: list[str] = []   # 이번 턴에서 거절한 조건의 안내 문구
+    unread: list[str] = []    # 아직 읽지 못한 항목의 안내 문구
+    locked: set[str] = set()  # 범위 밖이라 방금 지운 예전 조건. 사용자가 안내를 보기 전인 이번 턴에는 받지 않는다.
+    if facts.get("trip"):
+        facts["trip"], dropped = trip_plan.reopen_unsupported(facts["trip"])
+        locked.update(f for e in dropped for f in trip_plan.REFUSED_FIELDS[e])
+    start_trip = facts.get("trip") or {}
+    was_ready = trip_plan.complete(start_trip) and start_trip["stage"] != "intake"  # 요약을 이미 보여 준 조건인지
+    if start_trip.get("reset"):
+        system += "\n" + RESET_NOTE
+    if kind and not (kind == "plan" and start_trip.get("reset")):
         system += "\n" + OFFER_NOTES[kind]
     messages = [SystemMessage(system)]
     for m in (history or [])[-MAX_HISTORY_MESSAGES:]:
@@ -269,7 +349,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     llm = ChatOpenAI(model=get_model_name(), api_key=api_key, timeout=60, max_retries=1)
     # 초안 도구는 제안이 대기 중일 때만 모델에게 보여준다.
     tools = list(TOOLS.values()) + ([DRAFT_TOOL] if kind == "draft" and facts else [])
-    if facts is not None:  # 계획 수립 도구는 대화 상태를 가진 호출자(웹 화면)만 쓴다.
+    if track:  # 계획 수립 도구는 대화 상태를 가진 호출자(웹 화면)만 쓴다.
         tools.append(save_trip_info)
         if kind == "plan" and (facts.get("trip") or {}).get("stage") == "confirm":
             tools.append(confirm_trip_plan)
@@ -277,9 +357,8 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     logs: list[dict] = []
     done: set = set()
     budget = place_info.SearchBudget()
-    track = facts is not None  # facts를 넘긴 호출자(웹 화면)만 초안 제안 흐름을 쓴다.
-    facts = dict(facts or {})
     new_lookup = False
+    trip_turn = False  # 이번 턴에 계획 수립 도구를 불렀는지
 
     # 예외 원문에 키 일부가 포함될 수 있어 종류별 고정 문구만 사용한다.
     try:
@@ -313,17 +392,27 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
             last = model_calls >= model_cap - 1 or len(logs) >= tool_cap
             if last:
                 messages.append(SystemMessage(LIMIT_NOTICE))
-            response = yield from _stream_model(llm if last else llm_with_tools, messages)
+            hidden = bool((facts.get("trip") or {}).get("reset"))
+            response = yield from _stream_model(llm if last else llm_with_tools, messages, show=not hidden)
             model_calls += 1
             if last or not response.tool_calls:
                 limit_hit = last and bool(logs)
                 answer = response.text
-                trace = build_trace(logs, model_calls, answer, limit_hit, tool_cap, model_cap)
+                if hidden:  # 모델이 예전 계획을 이어 쓰거나 고쳐도 내보내지 않고, 조회 결과와 조건 재입력 안내만 보여 준다.
+                    trip = facts["trip"]
+                    notice = trip_plan.ask_again([trip_plan.RESET_NOTICE, *trip["reset"]], trip)
+                    answer = "\n\n".join(t for t in (_lookup_text(logs), notice) if t)
+                    yield {"type": "token", "text": answer}
+                for text in unread:
+                    if text not in answer:
+                        yield {"type": "token", "text": "\n\n" + text}
+                        answer += "\n\n" + text
+                trace = build_trace(logs, model_calls, answer, limit_hit, tool_cap, model_cap, reason="trip_ask" if hidden else None)
                 composing = (facts.get("trip") or {}).get("stage") == "compose"
                 if composing:  # 계획을 작성한 실행이 끝났다. 조건이 바뀌기 전까지 다시 묻지 않는다.
                     facts = {**facts, "trip": {**facts["trip"], "stage": "done"}}
                 # 장소와 날씨를 모두 조회했으면 초안 작성 여부를 한 번 묻는다(근거 검사는 답변 본문만 대상).
-                if track and new_lookup and offer_ready(facts) and not composing:
+                if track and new_lookup and offer_ready(facts) and not composing and not hidden:
                     offer = "draft"
                 elif kind == "food" and facts.get("draft_places"):
                     offer = "food"  # 맛집 입력 폼은 제출하거나 '다음에'를 누를 때까지 유지한다.
@@ -335,7 +424,24 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 yield {"type": "final", "answer": answer, "trace": trace, "facts": facts, "offer": offer}
                 return
             messages.append(response)
-            if kind == "draft" and any(c["name"] == DRAFT_TOOL.name for c in response.tool_calls) and facts:
+            # 조건 저장 → 초안·동의 확인 → 조회 순으로 처리한다. 같은 응답의 조회가 새 조건과 동의 여부를 따르게 하기 위해서다.
+            calls = response.tool_calls
+            save_calls = [c for c in calls if c["name"] == save_trip_info.name]
+            trip_turn = trip_turn or any(c["name"] in trip_plan.TRIP_TOOLS for c in calls)
+            if save_calls:
+                # 하나씩 저장하지 않고 이번 턴의 저장을 모두 모아 최종 상태를 한 번에 계산한다.
+                saves.append([c["args"] for c in save_calls])
+                applied = trip_plan.apply(start_trip, saves, locked, stage=(facts.get("trip") or {}).get("stage"))
+                facts = {**facts, "trip": applied.trip}
+                refused, unread = applied.refused, applied.unread
+                for call, errors in zip(save_calls, applied.errors[-len(save_calls):]):
+                    desc = _describe(call)
+                    yield {"type": "status", "label": desc, "line": desc}
+                    tool_message, log = _saved_trip(call, errors, applied)
+                    messages.append(tool_message)
+                    logs.append(log)
+                    yield {"type": "status", "label": desc, "line": _result_line(log)}
+            if not refused and kind == "draft" and any(c["name"] == DRAFT_TOOL.name for c in response.tool_calls) and facts:
                 # 동의를 받았으니 검사를 통과한 조회 결과만 근거로 초안을 만든다. 모델이 다시 쓰지 않는다.
                 yield {"type": "status", "label": "📝 여행 계획 초안 작성 중...", "line": "조건·status 검사 후 통과한 결과만 사용"}
                 draft = draft_from_facts(facts)  # 글자 스트리밍 없이 final의 draft를 화면이 카드·지도로 그린다.
@@ -350,20 +456,23 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 answer = draft["text"] + ("\n\n---\n" + FOOD_OFFER_TEXT if offer else "")
                 yield {"type": "final", "answer": answer, "trace": build_trace(logs, model_calls, draft["text"]), "facts": facts, "offer": offer, "draft": draft["view"]}
                 return
-            for call in response.tool_calls:
+            # 거절한 조건이 있으면 안내로 턴을 끝내므로 동의 확인과 조회는 하지 않는다.
+            others = [] if refused else sorted((c for c in calls if c not in save_calls), key=lambda c: c["name"] != confirm_trip_plan.name)
+            for call in others:
                 tool_cap, model_cap = _limits(facts)
                 if len(logs) >= tool_cap:
                     messages.append(ToolMessage(content="도구 오류: 호출 한도 도달", tool_call_id=call["id"]))
                     continue
                 desc = _describe(call)
                 yield {"type": "status", "label": desc, "line": desc}
-                if call["name"] in trip_plan.TRIP_TOOLS:
-                    tool_message, log, facts = _run_trip_tool(call, facts)
+                if call["name"] == confirm_trip_plan.name:
+                    tool_message, log, facts = _confirm_trip(call, facts)
                     messages.append(tool_message)
                     logs.append(log)
                     yield {"type": "status", "label": desc, "line": _result_line(log)}
                     continue
-                tool_message, log = _run_tool(call, done, budget)
+                skip = _stay_skip_reason(facts.get("trip") or {}, trip_turn) if call["name"] == find_stays.name else None
+                tool_message, log = _skip_stay(call, skip) if skip else _run_tool(call, done, budget)
                 messages.append(tool_message)
                 logs.append(log)
                 yield {"type": "status", "label": desc.replace("중:", "완료:"), "line": _result_line(log)}
@@ -374,13 +483,22 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                     return
                 facts, changed = merge_lookup(facts, log)
                 new_lookup = new_lookup or changed
-            trip = facts.get("trip")
-            if trip and trip["stage"] == "intake" and trip_plan.complete(trip):
+            trip = facts.get("trip") or {}
+            ready = trip_turn and trip.get("stage") == "intake" and trip_plan.complete(trip) and not trip.get("reset")
+            if refused and not (ready and was_ready):
+                # 거절한 조건이 있으면 모델에 다시 맡기지 않고 코드가 안내하고 턴을 끝낸다.
+                # 사용자가 말한 조건과 다른 값으로 동의를 받지 않도록, 이미 확인한 조건이 있을 때만 요약을 다시 보여 준다.
+                text = trip_plan.ask_again([*refused, *unread], trip)
+                yield {"type": "token", "text": text}
+                yield {"type": "final", "answer": text, "trace": build_trace(logs, model_calls, text, False, *_limits(facts), reason="trip_ask"), "facts": facts, "offer": False}
+                return
+            if ready:
                 # 필수 조건이 모두 모였다. 모델에 맡기지 않고 요약과 동의 질문을 고정 문구로 보여 준다.
                 facts = {**facts, "trip": {**trip, "stage": "confirm"}}
-                text = trip_plan.summary(trip)
+                # 받지 못한 값이 있으면 요약이 이전 조건으로 나간 이유를 먼저 알린다.
+                text = "\n\n".join([*dict.fromkeys([*refused, *unread]), trip_plan.summary(trip)])
                 yield {"type": "token", "text": text}
-                yield {"type": "final", "answer": text, "trace": build_trace(logs, model_calls, text, False, *_limits(facts)), "facts": facts, "offer": "plan"}
+                yield {"type": "final", "answer": text, "trace": build_trace(logs, model_calls, text, False, *_limits(facts), reason="trip_confirm"), "facts": facts, "offer": "plan"}
                 return
     except openai.AuthenticationError:
         raise ChatbotError("API 키가 올바르지 않습니다. .env의 키를 확인해 주세요.") from None

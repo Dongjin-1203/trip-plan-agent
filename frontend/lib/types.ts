@@ -43,6 +43,7 @@ export type TraceStep = {
   queried_at?: string;
   result?: Record<string, unknown>;
   warnings?: string[];
+  errors?: string[];
 };
 
 export type Trace = {
