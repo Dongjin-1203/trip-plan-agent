@@ -1,0 +1,44 @@
+{
+  "object": "response",
+  "created_at": 0,
+  "status": "completed",
+  "model": "test-model",
+  "output": [
+    {
+      "action": {
+        "type": "search",
+        "queries": [
+          "동궁과월지 경주 주간 운영 시간"
+        ],
+        "query": "동궁과월지 경주 주간 운영 시간"
+      },
+      "status": "completed",
+      "type": "web_search_call"
+    },
+    {
+      "content": [
+        {
+          "annotations": [
+            {
+              "end_index": 364,
+              "start_index": 299,
+              "title": "동궁과 월지 안내",
+              "type": "url_citation",
+              "url": "https://example.com/spot/wolji?utm_source=openai"
+            }
+          ],
+          "text": "```json\n{\n  \"found\": true,\n  \"weekly_hours\": {\n    \"mon\": \"09:00-22:00\",\n    \"tue\": \"09:00-22:00\",\n    \"wed\": \"09:00-22:00\",\n    \"thu\": \"09:00-22:00\",\n    \"fri\": \"09:00-22:00\",\n    \"sat\": \"09:00-22:00\",\n    \"sun\": \"09:00-22:00\"\n  },\n  \"closed_note\": null,\n  \"notes\": \"입장 마감 시간은 21:30입니다.\"\n}\n```\n출처: ([example.com](https://example.com/spot/wolji?utm_source=openai)) ",
+          "type": "output_text",
+          "logprobs": []
+        }
+      ],
+      "role": "assistant",
+      "status": "completed",
+      "type": "message",
+      "phase": null
+    }
+  ],
+  "parallel_tool_calls": true,
+  "tool_choice": "auto",
+  "tools": []
+}
