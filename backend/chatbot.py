@@ -356,6 +356,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     done: set = set()
     new_lookup = False
     trip_turn = False  # 이번 턴에 계획 수립 도구를 불렀는지
+    waiting = False  # 인원을 한쪽만 받아 턴을 끝내지 않고 다른 쪽 저장을 한 번 더 기다리는 중인지
 
     # 예외 원문에 키 일부가 포함될 수 있어 종류별 고정 문구만 사용한다.
     try:
@@ -390,9 +391,9 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
             if last:
                 messages.append(SystemMessage(LIMIT_NOTICE))
             hidden = bool((facts.get("trip") or {}).get("reset"))
-            response = yield from _stream_model(llm if last else llm_with_tools, messages, show=not hidden)
+            response = yield from _stream_model(llm if last else llm_with_tools, messages, show=not hidden and not waiting)
             model_calls += 1
-            if last or not response.tool_calls:
+            if (last or not response.tool_calls) and not waiting:  # 기다리던 저장이 없으면 모델 글을 버리고 아래에서 안내나 요약으로 끝낸다.
                 limit_hit = last and bool(logs)
                 answer = response.text
                 if hidden:  # 모델이 예전 계획을 이어 쓰거나 고쳐도 내보내지 않고, 조회 결과와 조건 재입력 안내만 보여 준다.
@@ -482,6 +483,12 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                 new_lookup = new_lookup or changed
             trip = facts.get("trip") or {}
             ready = trip_turn and trip.get("stage") == "intake" and trip_plan.complete(trip) and not trip.get("reset")
+            # 인원을 한쪽만 받았으면 모델이 다른 쪽을 이어서 저장하는지 보고 나서 거절하거나 요약한다.
+            waiting = bool(save_calls) and applied.waiting and bool(refused or ready)
+            if waiting:
+                answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+                messages += [ToolMessage(content="인원을 확인하기 전이라 실행하지 않았다.", tool_call_id=c["id"]) for c in calls if c["id"] not in answered]
+                continue
             if refused and not (ready and was_ready):
                 # 거절한 조건이 있으면 모델에 다시 맡기지 않고 코드가 안내하고 턴을 끝낸다.
                 # 사용자가 말한 조건과 다른 값으로 동의를 받지 않도록, 이미 확인한 조건이 있을 때만 요약을 다시 보여 준다.

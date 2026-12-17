@@ -23,6 +23,7 @@ OPTIONAL = {"children": "아동 인원", "budget": "예산", "style": "여행 �
 # 조건을 받지 못했을 때 사용자에게 그대로 보여 주는 문구.
 NIGHTS_LIMIT = f"여행 기간은 {TRIP_RANGE}까지 계획할 수 있어요. 이 범위 안에서 기간을 다시 알려 주세요."
 PEOPLE_LIMIT = f"인원은 성인과 아동을 합쳐 최대 {MAX_TRAVELERS}명까지 계획할 수 있어요. 이 범위 안에서 인원을 다시 알려 주세요."
+PEOPLE_UNCLEAR = f"여행 인원을 하나로 정하지 못했어요. 성인과 아동이 각각 몇 명인지 다시 알려 주세요. 합쳐서 최대 {MAX_TRAVELERS}명까지 계획할 수 있어요."
 NIGHTS_INVALID = "몇 박인지 숫자로 다시 알려 주세요. 당일치기는 0박이에요."
 ADULTS_INVALID = f"성인은 {MIN_ADULTS}명 이상이어야 해요. 성인 인원을 다시 알려 주세요."
 CHILDREN_INVALID = "아동 인원은 0명 이상의 숫자로 다시 알려 주세요."
@@ -35,7 +36,7 @@ PEOPLE = ("adults", "children")
 # 거절 문구 → 그 턴에는 바꾸지 않는 항목. 같은 턴에 유효한 값이 함께 와도 쓰지 않는다(모델이 값을 바꿔 다시 저장하는 것을 막는다).
 REFUSED_FIELDS = {
     NIGHTS_LIMIT: ("nights",), NIGHTS_INVALID: ("nights",),
-    PEOPLE_LIMIT: PEOPLE, ADULTS_INVALID: PEOPLE, CHILDREN_INVALID: PEOPLE,
+    PEOPLE_LIMIT: PEOPLE, PEOPLE_UNCLEAR: PEOPLE, ADULTS_INVALID: PEOPLE, CHILDREN_INVALID: PEOPLE,
     DATE_PAST: ("start_date",),
 }
 # 값이 아니라 표기가 문제라 모델이 같은 턴에 고쳐 다시 저장해도 되는 오류.
@@ -156,6 +157,35 @@ class Applied:
     refused: list[str]       # 거절한 조건의 안내 문구. 사용자가 다음 입력에서 고쳐야 한다.
     unread: list[str]        # 아직 읽지 못한 항목의 안내 문구. 모델이 같은 턴에 표기를 고쳐 저장하면 사라진다.
     notes: list[str]
+    waiting: bool            # 인원을 한쪽만 받아, 모델이 다른 쪽을 이어서 저장하는지 한 번 더 볼지
+
+
+def _combine_people(before: dict, spoken: list[dict]) -> tuple[dict, str | None, bool]:
+    """이번 턴에 전달된 인원을 실제 조합으로 묶어 (저장할 인원, 거절 문구, 한쪽만 받았는지)를 돌려준다. spoken: 호출별 인원(말한 쪽만).
+    - 성인과 아동을 함께 넘긴 호출은 그대로 한 조합이다. 하나라도 최대 인원을 넘으면 거절하고, 모두 유효하면 마지막 조합을 쓴다.
+    - 한쪽만 넘긴 호출끼리는 하나의 조합으로 합친다. 끝까지 한쪽만 왔으면 다른 쪽은 저장된 값으로 본다.
+    - 두 방식이 섞였는데 값이 다르거나, 나눠 온 값으로 만든 조합 중 일부만 유효하면 고르지 않고 다시 묻는다."""
+    pairs = [p for p in spoken if len(p) == len(PEOPLE)]
+    singles = [p for p in spoken if len(p) < len(PEOPLE)]
+    if pairs:
+        if any(_too_many(p) for p in pairs):
+            return {}, PEOPLE_LIMIT, False
+        if any(not p.items() <= pairs[-1].items() for p in singles):
+            return {}, PEOPLE_UNCLEAR, False
+        return pairs[-1], None, False
+    values = {key: [p[key] for p in singles if key in p] for key in PEOPLE}
+    last = {key: v[-1] for key, v in values.items() if v}
+    if len(last) == len(PEOPLE):
+        over = {_too_many({"adults": a, "children": c}) for a in values["adults"] for c in values["children"]}
+        if over == {False}:
+            return last, None, False
+        return {}, PEOPLE_LIMIT if over == {True} else PEOPLE_UNCLEAR, False
+    if any(_too_many(p) for p in singles):  # 다른 쪽이 몇 명이든 넘는다.
+        return {}, PEOPLE_LIMIT, False
+    one_sided = any(key in before for key in PEOPLE if key not in last)
+    if any(_too_many({**before, **p}) for p in singles):
+        return {}, PEOPLE_LIMIT, one_sided
+    return last, None, one_sided
 
 
 def apply(start: dict | None, saves: list[dict], locked=(), stage: str | None = None) -> Applied:
@@ -175,16 +205,18 @@ def apply(start: dict | None, saves: list[dict], locked=(), stage: str | None = 
             stay_dropped = bool(fields.pop("need_stay", None)) or stay_dropped
 
     refused_fields = {f for errs in errors for e in errs for f in REFUSED_FIELDS.get(e, ())}
-    said = {key: [fields[key] for fields, _, _ in cleaned if key in fields] for key in PEOPLE}
-    if any(said.values()) and not refused_fields & set(PEOPLE):
-        # 여러 번에 나눠 말해도 합계로 판단한다. 같은 항목을 다르게 말했으면 큰 값으로 보아 순서와 무관하게 한다.
-        if _too_many({**before, **{key: max(values) for key, values in said.items() if values}}):
+    spoken = [people for fields, _, _ in cleaned if (people := {k: fields[k] for k in PEOPLE if k in fields})]
+    people, one_sided = {}, False
+    if spoken and not refused_fields & set(PEOPLE):
+        people, problem, one_sided = _combine_people(before, spoken)
+        if problem:
             refused_fields.update(PEOPLE)
             for fields, errs, _ in cleaned:
                 if any(key in fields for key in PEOPLE):
-                    errs.append(PEOPLE_LIMIT)
+                    errs.append(problem)
 
     changes = {k: v for fields, _, _ in cleaned for k, v in fields.items() if k not in refused_fields}
+    changes.update(people)
     merged = {**before, **changes}
     if merged.get("nights") == 0:
         # 당일치기에는 숙소 여부를 저장하지 않는다. 나중에 1박 이상으로 바꾸면 다시 묻게 된다.
@@ -193,6 +225,12 @@ def apply(start: dict | None, saves: list[dict], locked=(), stage: str | None = 
 
     flat = list(dict.fromkeys(e for errs in errors for e in errs))
     refused = [e for e in flat if e in REFUSED_FIELDS]
+    waiting = one_sided and set(refused) <= {PEOPLE_LIMIT}
+    if waiting:
+        notes.append(
+            "성인과 아동 중 한쪽만 받아 다른 쪽은 이전에 저장한 인원으로 계산했다. 사용자가 이번에 다른 쪽 인원도 말했으면 말한 그대로 저장한다. "
+            "말하지 않았으면 인원을 지어내거나 줄이지 말고 아무것도 쓰지 않고 끝낸다."
+        )
     unread = [
         e for e in flat if (field := RETRYABLE.get(e)) and field not in changes and field not in refused_fields
         and not (field == "need_stay" and merged.get("nights") == 0)
@@ -203,7 +241,7 @@ def apply(start: dict | None, saves: list[dict], locked=(), stage: str | None = 
     trip = {**merged, "stage": stage}
     if reset and (refused or unread or not complete(trip)):
         trip["reset"] = reset  # 받지 못한 값 없이 조건이 모두 모여야 차단을 푼다.
-    return Applied(trip, errors, refused, unread, notes)
+    return Applied(trip, errors, refused, unread, notes, waiting)
 
 
 def missing(trip: dict | None) -> list[str]:

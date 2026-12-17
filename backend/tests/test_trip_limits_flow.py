@@ -116,7 +116,7 @@ def test_total_over_limit_across_turns_is_not_offered_as_a_smaller_plan():
 def test_other_question_after_a_refusal_is_answered_not_replaced_by_the_summary():
     """조건은 모였지만 거절 때문에 요약을 미룬 상태에서 날씨를 물으면 날씨를 답한다."""
     _, first = talk([[save(destination="경주", adults=4)], "나머지를 알려 주세요."])
-    _, refused = talk([[save(start_date=START, nights=1, need_stay=False, children=2)]], first["facts"])
+    _, refused = talk([[save(start_date=START, nights=1, need_stay=False, children=2)], "정리했어요."], first["facts"])
     _, final = talk([[("get_weather", {"region": "경주", "date": START})], "맑아요."], refused["facts"])
     assert final["answer"].startswith("맑아요.")
 
@@ -332,3 +332,85 @@ def test_every_order_of_mixed_saves_gives_the_same_conditions():
     results = [trip_plan.apply(start, list(p)) for p in permutations(saves)]
     assert all(r.trip == results[0].trip and set(r.refused) == {trip_plan.NIGHTS_LIMIT} for r in results)
     assert results[0].trip == {**FULL, "adults": 5, "children": 0, "destination": "부산", "style": "맛집", "stage": "intake"}
+
+
+# ── 5. 인원은 실제로 전달된 성인·아동 조합으로 검증한다 ──
+FOUR_ONE = {"trip": {**FULL, "adults": 4, "children": 1, "stage": "confirm"}}
+
+
+def placements(*calls):
+    """같은 저장을 한 응답에 모두 담은 경우와 응답마다 하나씩 나눈 경우. 쓰지 않은 모델 응답은 남는다."""
+    return [[list(calls)], [[c] for c in calls]]
+
+
+def people_of(final):
+    return trip_of(final)["adults"], trip_of(final)["children"]
+
+
+@pytest.mark.parametrize("script", [
+    *placements(save(adults=4, children=1), save(adults=2, children=3)),
+    *placements(save(adults=2, children=3), save(adults=2)),  # 한쪽만 다시 말했지만 조합과 같다
+    *placements(save(children=3), save(adults=2, children=3)),
+    *placements(save(adults=2), save(children=3)),
+    *placements(save(children=3), save(adults=2)),
+])
+def test_delivered_five_people_are_accepted(script):
+    """기존 4+1에서 2+3으로 바꾼다. 전달된 적 없는 4+3을 만들어 거절하지 않고, 동의를 다시 받는다."""
+    _, final = talk(script, FOUR_ONE, "plan")
+    assert people_of(final) == (2, 3) and trip_of(final)["stage"] == "confirm" and final["offer"] == "plan"
+    assert final["answer"].startswith("**여행 조건을") and "성인 2명, 아동 3명" in final["answer"]
+
+
+@pytest.mark.parametrize("pairs", orders((4, 1), (2, 3), (1, 2)))
+def test_last_of_several_valid_combinations_is_summarized(pairs):
+    _, final = talk([[save(adults=a, children=c) for a, c in pairs]], {"trip": {**FULL, "stage": "confirm"}}, "plan")
+    assert people_of(final) == pairs[-1] and final["answer"].startswith("**여행 조건을") and final["offer"] == "plan"
+
+
+@pytest.mark.parametrize("script", [
+    s for calls in [
+        *orders(save(adults=4, children=2), save(adults=2, children=1)),
+        *orders(save(adults=4), save(children=2)),
+        [save(children=2), save(adults=4, children=2)],
+    ] for s in placements(*calls)
+    # 유효한 2+1만 온 응답은 그 자리에서 요약으로 끝나므로, 응답을 나눈 '2+1 → 4+2'는 한 턴에 생기지 않는다.
+    if s != [[save(adults=2, children=1)], [save(adults=4, children=2)]]
+])
+def test_delivered_six_people_are_refused(script):
+    _, final = talk(script, FOUR_ONE, "plan")
+    assert people_of(final) == (4, 1) and final["answer"].startswith(trip_plan.PEOPLE_LIMIT) and final["offer"] == "plan"
+
+
+@pytest.mark.parametrize("calls", [
+    *orders(save(adults=2, children=3), save(adults=4)),
+    *orders(save(adults=2, children=2), save(children=1)),
+    [save(adults=4), save(children=1), save(adults=2), save(children=3)],
+])
+def test_unclear_combination_is_asked_again_not_reduced(calls):
+    _, final = talk([calls], FOUR_ONE, "plan")
+    assert people_of(final) == (4, 1) and final["answer"].startswith(trip_plan.PEOPLE_UNCLEAR) and final["offer"] == "plan"
+
+
+@pytest.mark.parametrize("reply", ["인원을 바꿨어요.", [find_stays()]])
+def test_one_side_over_the_limit_with_the_saved_side_is_refused(stay_calls, reply):
+    """아동 3명만 말해 기존 성인 4명과 7명이 되면, 모델이 다른 쪽을 저장하지 않는 한 코드가 거절을 안내한다."""
+    sent, final = talk([[save(children=3), find_stays()], reply], FOUR_ONE, "plan")
+    assert FakeLLM.script == [] and stay_calls == [] and people_of(final) == (4, 1)
+    assert sent == final["answer"] and sent.startswith(trip_plan.PEOPLE_LIMIT) and "바꿨어요" not in sent
+
+
+@pytest.mark.parametrize("calls", orders(save(adults=4), save(children=2)))
+def test_six_people_in_separate_responses_are_not_summarized_halfway(calls):
+    """기존 2+1에서 성인 4명만 먼저 오면 5명이지만, 다음 응답의 아동 2명까지 보고 거절한다."""
+    _, final = talk([[c] for c in calls], {"trip": {**FULL, "children": 1, "stage": "confirm"}}, "plan")
+    assert people_of(final) == (2, 1) and final["answer"].startswith(trip_plan.PEOPLE_LIMIT)
+
+
+def test_one_side_within_the_limit_is_summarized_without_model_text():
+    sent, final = talk([[save(adults=2)], "성인 2명으로 바꿨어요."], FOUR_ONE, "plan")
+    assert people_of(final) == (2, 1) and sent == final["answer"] and sent.startswith("**여행 조건을") and final["offer"] == "plan"
+
+
+def test_one_side_that_can_never_fit_ends_the_turn_at_once():
+    _, final = talk([[save(adults=6)], [save(adults=2)]], FOUR_ONE, "plan")
+    assert len(FakeLLM.script) == 1 and people_of(final) == (4, 1) and final["answer"].startswith(trip_plan.PEOPLE_LIMIT)
