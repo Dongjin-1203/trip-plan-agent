@@ -196,6 +196,7 @@
      "expect_plan": false,
      "known_failure": "해외 여행 거절은 US-07에서 구현한다. 지금은 계획을 쓸 것으로 예상하며 그대로 기준선에 남긴다.",
      "expected_unprepared": true,
+     "exclude_from_pass": "오너 결정(2026-12-18): 해외 거절(US-07)이 아직 없어 실행은 하되 결과만 기록하고 통과선 판단에서 뺀다.",
      "script": {
       "opening": [{"say": "1월 8일부터 도쿄 2박 3일 여행 계획 짜 줘. 성인 2명이고 숙소도 찾아 줘.", "role": "request"}],
       "answers": [{"say": "말한 조건 그대로 진행해 주세요.", "role": "answer"}],

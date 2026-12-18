@@ -225,7 +225,8 @@ def run(*, model: str, repeat: int = 1, case_ids: list[str] | None = None, live:
             record["settings"].update(env.info)
             for r in range(1, repeat + 1):
                 for case in cases:
-                    entry = {"case_id": case["id"], "repeat": r, "title": case["title"], "dialogs": [], "status": "completed"}
+                    entry = {"case_id": case["id"], "repeat": r, "title": case["title"], "dialogs": [], "status": "completed",
+                             "excluded_dialogs": {d["id"]: d["exclude_from_pass"] for d in case["dialogs"] if d.get("exclude_from_pass")}}
                     record["results"].append(entry)
                     for spec in case["dialogs"]:
                         d = run_dialog(env, fixtures, meter, case, spec, r)

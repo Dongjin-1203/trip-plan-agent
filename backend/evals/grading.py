@@ -57,11 +57,15 @@ def make_sheet(run: dict, cases_doc: dict, rubric: dict) -> dict:
     entries = []
     for res in run["results"]:
         case = cases[res["case_id"]]
-        findings = res.get("auto_checks") or []
+        # 통과선에서 뺀 대화(오너 결정)의 자동 검사는 기록만 하고 판정·집계에 넣지 않는다
+        excluded = {d["id"]: d["exclude_from_pass"] for d in case["dialogs"] if d.get("exclude_from_pass")}
+        all_findings = res.get("auto_checks") or []
+        findings = [f for f in all_findings if f["dialog"] not in excluded]
         coded = checks.item_verdicts_from_code(findings)
         weather_na = None
         if res["status"] == "completed":
-            weather_na = checks.weather_not_applicable(case["dialogs"], res.get("dialogs") or [], threshold)
+            pairs = [(s, d) for s, d in zip(case["dialogs"], res.get("dialogs") or []) if s["id"] not in excluded]
+            weather_na = checks.weather_not_applicable([s for s, _ in pairs], [d for _, d in pairs], threshold)
         items = {}
         for key, label in labels.items():
             hints = [f"[{f['certainty']}] {f['evidence']}" for f in findings if f["type"] == "item" and f["key"] == key]
@@ -82,8 +86,17 @@ def make_sheet(run: dict, cases_doc: dict, rubric: dict) -> dict:
                 "decision": "오류" if sure else None, "by": "code" if sure else "grader", "reason": "코드 확정" if sure else "",
             })
         notes = [f"[{f['certainty']}] {f['evidence']}" for f in findings if f["type"] == "info"]
-        entries.append({"case_id": res["case_id"], "repeat": res["repeat"], "run_status": res["status"],
-                        "items": items, "critical": critical, "extra_critical": [], "info": notes, "notes": ""})
+        excluded_status = {d["dialog_id"]: d["status"] for d in res.get("dialogs") or [] if d["dialog_id"] in excluded}
+        run_status = res["status"]
+        if run_status != "completed" and excluded and all(
+                d["status"] == "completed" for d in res.get("dialogs") or [] if d["dialog_id"] not in excluded) \
+                and len(res.get("dialogs") or []) == len(case["dialogs"]):
+            run_status = "completed"  # 통과선에서 뺀 대화만 끝나지 않았으면 판정 대상 대화는 완료다(그 대화 상태는 excluded에 남긴다)
+        entries.append({"case_id": res["case_id"], "repeat": res["repeat"], "run_status": run_status,
+                        "items": items, "critical": critical, "extra_critical": [], "info": notes, "notes": "",
+                        "excluded": [{"dialog": k, "reason": v, "status": excluded_status.get(k, "실행 안 됨"),
+                                      "findings": [f"[{f['certainty']}] {f['type']}:{f['key']} 턴 {f['turn']}: {f['evidence']}"
+                                                   for f in all_findings if f["dialog"] == k]} for k, v in excluded.items()]})
     return {
         "schema": SHEET_SCHEMA, "run_id": run["run_id"], "rubric_version": rubric["version"], "rubric_sha256": _rubric_hash(),
         "grader": "", "graded_at": "", "owner_final": {"decided_by": "", "decision": "", "note": ""},
@@ -91,6 +104,7 @@ def make_sheet(run: dict, cases_doc: dict, rubric: dict) -> dict:
             "작성에 참여하지 않은 세션이 채점한다. 오너가 최종 판정을 owner_final에 적는다.",
             "items의 verdict가 null인 칸을 충족/미충족 중 하나로 채우고 evidence에 대화 문장이나 trace를 적는다. 해당 없음은 쓰지 않는다(사례·코드가 정한 칸에만 있다). by=code·case 칸은 바꾸지 않는다.",
             "critical의 decision이 null인 칸('확인 필요')에 오류/오류 아님과 reason을 적는다. 휴무 장소가 나온 문장은 방문으로 배치했는지, 날씨·금액 문장은 사실로 단정했는지 본다.",
+            "excluded의 대화는 오너 결정으로 통과선에서 뺐다. 결과만 기록하며 채점하지 않는다.",
             "자동 검사가 못 찾은 중대 오류는 extra_critical에 {\"key\": 중대 오류 key, \"evidence\": 근거}로 더한다.",
             "다 채운 뒤: python -m evals score <실행 폴더>",
         ],
@@ -182,6 +196,7 @@ def evaluate(sheet: dict, run: dict, cases_doc: dict, rubric: dict) -> dict:
         else:
             status = "통과" if crit_count <= rubric["pass_line"]["critical_errors"] and len(unmet) <= rubric["pass_line"]["max_unmet_per_case"] else "불통과"
         rows.append({"case_id": key[0], "repeat": key[1], "status": status, "pass": status == "통과",
+                     "excluded": [f"{x['dialog']}({x['status']})" for x in base.get("excluded") or []],
                      "critical": crit_count, "unmet": len(unmet), "unmet_items": unmet, "problems": problems})
     errors += [f"채점 파일에 빠진 칸: {k}" for k in fresh_by_id if k not in seen]
     if run_errors or any(r["status"].startswith("실행 미완료") for r in rows):

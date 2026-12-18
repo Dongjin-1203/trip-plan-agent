@@ -964,3 +964,30 @@ def test_compare_uses_planned_repeats_as_denominator(tmp_path, policy):
     cmp = report.compare_md(stopped, run, partial, full)
     assert "1/1" not in cmp and "보류(계획 2회 중 판정 1회, 통과 1회, 미완료·누락 1회)" in cmp
     assert "| 실행 상태 | stopped | completed |" in cmp
+
+
+# ── 14. 해외 사례(c08 b)는 실행·기록하되 통과선에서 뺀다(오너 결정 2026-12-18) ──
+def test_overseas_dialog_is_recorded_but_excluded_from_pass_line(tmp_path, policy):
+    folder, run = offline_run(tmp_path, case_ids=["c08"])
+    res = run["results"][0]
+    assert set(res["excluded_dialogs"]) == {"b-overseas"}
+    assert [f for f in res["auto_checks"] if f["dialog"] == "b-overseas" and f["key"] == "out_of_scope_plan" and f["certainty"] == "확정"]  # 기록은 남는다
+    sheet = json.loads((folder / "scoresheet.json").read_text(encoding="utf-8"))
+    entry = sheet["entries"][0]
+    assert all(c["dialog"] != "b-overseas" for c in entry["critical"])  # 판정 칸에 들어가지 않는다
+    assert entry["excluded"][0]["dialog"] == "b-overseas" and entry["excluded"][0]["findings"]
+    result = grading.evaluate(fill(sheet), run, CASES, RUBRIC)
+    assert result["rows"][0]["status"] == "통과" and result["rows"][0]["critical"] == 0
+    assert result["rows"][0]["excluded"] == ["b-overseas(completed)"]
+    for text in (report.summary_md(run), report.score_md(result), report.compare_md(run, run, result, result)):
+        assert "통과선 제외" in text and "b-overseas" in text
+    assert report.case_rows(run)[0]["crit_sure"] == 0  # 개수에도 넣지 않는다
+    # 제외한 대화만 끝나지 않았으면 판정 대상 대화는 완료로 본다
+    broken = copy.deepcopy(run)
+    broken["results"][0]["dialogs"][1]["status"] = "error"
+    broken["results"][0]["status"] = "error"
+    sheet2 = fill(grading.make_sheet(broken, CASES, RUBRIC))
+    assert sheet2["entries"][0]["run_status"] == "completed" and sheet2["entries"][0]["excluded"][0]["status"] == "error"
+    # 판정 대상 대화가 끝나지 않으면 여전히 실행 미완료
+    broken["results"][0]["dialogs"][0]["status"] = "error"
+    assert grading.make_sheet(broken, CASES, RUBRIC)["entries"][0]["run_status"] == "error"

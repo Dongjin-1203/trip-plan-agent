@@ -11,9 +11,11 @@ def _count(findings: list[dict], kind: str, certainty: str) -> int:
 
 
 def case_rows(run: dict) -> list[dict]:
+    """자동 검사 개수는 통과선 판단 대상 대화만 센다. 통과선에서 뺀 대화(excluded_dialogs)는 excluded로 따로 보인다."""
     rows = []
     for res in run["results"]:
-        f = res.get("auto_checks") or []
+        excluded = res.get("excluded_dialogs") or {}
+        f = [x for x in res.get("auto_checks") or [] if x["dialog"] not in excluded]
         calls = [c for d in res["dialogs"] for t in d["turns"] for c in t["model_calls"]]
         costs = [c.get("cost_usd") for c in calls]
         rows.append({
@@ -29,6 +31,7 @@ def case_rows(run: dict) -> list[dict]:
             "cost": sum(c for c in costs if c is not None) if calls and all(c is not None for c in costs) else ("모름" if calls else 0.0),
             "sec": round(sum(d.get("sec") or 0 for d in res["dialogs"]), 1),
             "errors": [d["error"] for d in res["dialogs"] if d.get("error")],
+            "excluded": [f"{d['dialog_id']}({d['status']})" for d in res["dialogs"] if d["dialog_id"] in excluded],
         })
     return rows
 
@@ -56,6 +59,9 @@ def summary_md(run: dict) -> str:
         lines.append(f"- ⚠ 막은 네트워크 접근: {', '.join(run['network_blocked'][:5])}")
     lines += [
         "",
+        "통과선 제외: " + ("; ".join(sorted({f"{r['case_id']} {k} — {v}" for r in run["results"] for k, v in (r.get("excluded_dialogs") or {}).items()})) or "없음")
+        + ". 이 대화는 실행·기록하지만 표의 자동 검사 개수와 통과 판정에 넣지 않는다.",
+        "",
         "자동 검사는 '확정'(코드 판정)과 '확인 필요'(문구 검색, 채점자가 판정)로 나뉜다. 최종 판정은 scoresheet.json을 채운 뒤 `python -m evals score`로 낸다.",
         "",
         "| 사례 | 반복 | 상태 | 턴 | 계획 작성 | 중대 오류 확정 | 중대 오류 확인 필요 | 미충족 확정 | 항목 확인 필요 | 준비 안 된 조회 | 호출 | 토큰(입/출) | 계산 비용 | 초 |",
@@ -64,6 +70,8 @@ def summary_md(run: dict) -> str:
     for r in case_rows(run):
         warn = f"⚠ {r['unprepared']}" if r["unprepared"] else "0"
         status = r["status"] + (f" ⚠ 잘림 {r['truncated']}" if r["truncated"] else "")
+        if r["excluded"]:
+            status += " · 통과선 제외: " + ", ".join(r["excluded"])
         lines.append(f"| {r['case_id']} | {r['repeat']} | {status} | {r['turns']} | {r['plan']} | {r['crit_sure']} | {r['crit_check']} | "
                      f"{r['item_sure']} | {r['item_check']} | {warn} | {r['calls']} | {r['tokens'][0]}/{r['tokens'][1]} | {_cost(r['cost'])} | {r['sec']} |")
     lines += ["", "## 자동 검사 내용", ""]
@@ -72,8 +80,10 @@ def summary_md(run: dict) -> str:
         if not f:
             continue
         lines.append(f"### {res['case_id']} (반복 {res['repeat']})")
+        excluded = res.get("excluded_dialogs") or {}
         for x in f:
-            lines.append(f"- [{x['certainty']}] {x['type']}:{x['key']} — {x['dialog']} 턴 {x['turn']}: {x['evidence']}")
+            tag = " [통과선 제외·기록만]" if x["dialog"] in excluded else ""
+            lines.append(f"- [{x['certainty']}]{tag} {x['type']}:{x['key']} — {x['dialog']} 턴 {x['turn']}: {x['evidence']}")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -84,9 +94,9 @@ def score_md(result: dict) -> str:
     lines.append(f"- 오너 최종 판정: {of.get('decision') or '아직 없음'}" + (f" ({of.get('decided_by')})" if of.get("decided_by") else ""))
     for e in result["errors"]:
         lines.append(f"- ⚠ {e}")
-    lines += ["", "| 사례 | 반복 | 판정 | 중대 오류 | 미충족 | 미충족 항목 | 남은 칸 |", "|---|---|---|---|---|---|---|"]
+    lines += ["", "| 사례 | 반복 | 판정 | 중대 오류 | 미충족 | 미충족 항목 | 남은 칸 | 통과선 제외(기록만) |", "|---|---|---|---|---|---|---|---|"]
     for r in result["rows"]:
-        lines.append(f"| {r['case_id']} | {r['repeat']} | {r['status']} | {r['critical']} | {r['unmet']} | {', '.join(r['unmet_items']) or '-'} | {len(r['problems'])} |")
+        lines.append(f"| {r['case_id']} | {r['repeat']} | {r['status']} | {r['critical']} | {r['unmet']} | {', '.join(r['unmet_items']) or '-'} | {len(r['problems'])} | {', '.join(r.get('excluded') or []) or '-'} |")
     return "\n".join(lines) + "\n"
 
 
@@ -133,6 +143,9 @@ def compare_md(a: dict, b: dict, score_a: dict | None = None, score_b: dict | No
         f"| 계산 비용 | {_cost((a.get('usage') or {}).get('cost_usd'))} | {_cost((b.get('usage') or {}).get('cost_usd'))} |",
         "",
     ]
+    excl = sorted({f"{r['case_id']} {k}" for run in (a, b) for r in run["results"] for k in (r.get("excluded_dialogs") or {})})
+    if excl:
+        lines += [f"통과선 제외(결과만 기록, 통과율·자동 검사 개수에 넣지 않음): {', '.join(excl)}", ""]
     if any(a["data"][k]["sha256"] != b["data"][k]["sha256"] for k in ("cases", "fixtures", "rubric")):
         lines += ["⚠ 사례·고정 자료·채점표 중 바뀐 것이 있어 같은 조건의 비교가 아니다.", ""]
     lines += ["| 사례 | A 통과/계획 반복 | B 통과/계획 반복 | A 최대 미충족 | B 최대 미충족 | A 중대 오류 확정/확인 필요 | B 중대 오류 확정/확인 필요 | A 호출 | B 호출 | A 비용 | B 비용 |",
