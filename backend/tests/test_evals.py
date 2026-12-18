@@ -1080,7 +1080,34 @@ def _move_row(doc):
     d["repeat"] = 2
 
 
+def _flip_excluded_code_verdict(doc):
+    d = _first(doc, case_id="c08-out-of-scope", repeat=1, dialog_id="b-overseas", type="critical")
+    assert d["verdict"] == "확정" and d["source"] == "code"
+    d["verdict"] = "아님"
+    r = next(r for r in doc["results"] if (r["case_id"], r["repeat"], r["dialog_id"]) == ("c08-out-of-scope", 1, "b-overseas"))
+    r["critical_count"] = 0  # 집계도 맞춰 다른 검사로는 걸리지 않게 한다
+
+
+def _flip_included_code_verdict_with_totals(doc):
+    d = _first(doc, case_id="c07-ambiguous-conflict", repeat=1, key="followup")
+    d["verdict"] = "충족"
+    r = next(r for r in doc["results"] if (r["case_id"], r["repeat"]) == ("c07-ambiguous-conflict", 1))
+    r["failures"] = [f for f in r["failures"] if f != "followup"]
+    r["unmet_count"] = len(r["failures"])
+
+
 MUTATIONS = {
+    # 검수 6404873034 반례: 코드 확정 판정은 포함·제외 대화 구분 없이 바꿀 수 없다(집계를 맞춰도)
+    "제외 대화 코드 확정 뒤집기(집계 맞춤)": _flip_excluded_code_verdict,
+    "포함 대화 코드 확정 뒤집기(집계 맞춤)": _flip_included_code_verdict_with_totals,
+    # 검수 6404873034 반례: 필수 필드가 빠진 행은 KeyError가 아니라 종료 코드 2
+    "verdict 필드 삭제": lambda doc: _first(doc, type="item").pop("verdict"),
+    "evidence 필드 삭제": lambda doc: _first(doc, type="critical").pop("evidence"),
+    "type 필드 삭제": lambda doc: _first(doc, type="item").pop("type"),
+    "repeat 문자열": lambda doc: _first(doc, type="item").update(repeat="1"),
+    "results failures 필드 삭제": lambda doc: doc["results"][0].pop("failures"),
+    "results 개수 문자열": lambda doc: doc["results"][0].update(critical_count="0"),
+    "decisions가 목록이 아님": lambda doc: doc.update(decisions={}),
     # 검수자가 시도한 변형
     "없는 dialog_id": lambda doc: _first(doc, type="item", key="period").update(dialog_id="no-such-dialog"),
     "dialog_id와 key 동시 변경": _change_dialog_and_key,
