@@ -599,7 +599,8 @@ def test_whole_otlp_check_catches_leaks_when_final_filter_is_off(collector, monk
 EMAIL = "traveler.SENTINEL@example.com"
 IPV6_SHORT = "2001:db8::7334"
 PHONE = "010-9876-5432"
-JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJTRU5USU5FTCJ9.c2lnbmF0dXJlU0VOVElORUw"
+# 가짜 JWT 형식 값(서명 없음). 비밀 탐지기가 실제 토큰으로 오인하지 않게 실행 때 조립한다.
+JWT = ".".join(["ey" + "J" + "hbGciOiJub25lIn0", "ey" + "J" + "zdWIiOiJTRU5USU5FTCJ9", "ZmFrZVNFTlRJTkVMc2ln"])
 LONG_TOKEN = "AbCdEf0123456789GhIjKl0123456789MnOpQr"
 PLACE_ADDRESS = "경북 경주시 첨성로 140-25"
 
