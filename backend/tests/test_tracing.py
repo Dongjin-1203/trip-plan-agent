@@ -478,6 +478,42 @@ def test_dropped_place_leaves_reason_name_and_raw_text(collector, monkeypatch):
     assert out[0]["drop"] == "no_json" and out[0]["text"] == "정보를 찾지 못했습니다"
 
 
+def test_web_search_with_usage_on_only_some_responses_is_marked_partial(collector, monkeypatch):
+    """장소 둘 중 한 응답에만 usage가 있으면: 있는 응답만 합치고, 포함·누락 응답 수와 부분 집계 표시를 남긴다.
+    mini 모델 검색 블록의 확인 못 한 값(unverified)은 따로 남는다."""
+    enable(monkeypatch, collector)
+    fake_web_search(monkeypatch, usage_plan=[True, False])  # 순서와 무관하게 한 응답에만 usage가 있다
+    run("경주 운영시간", script=[
+        [("get_places_info", {"places": [{"name": "첨성대", "address": ADDRESS}, {"name": "대릉원", "address": ADDRESS}],
+                              "kind": "attraction"})],
+        "알려 드릴게요",
+    ])
+    assert tracing.flush(10)
+    web = next(s for s in collector.spans() if s["name"] == "get_places_info")
+    usage = json.loads(web["attrs"]["langfuse.observation.usage_details"])
+    note = json.loads(web["attrs"]["langfuse.observation.metadata.cost"])
+    assert usage == {"input": 9_000, "input_cached_tokens": 0, "output": 300, "web_search_call": 2}  # 있는 응답 하나만
+    assert note["usage_responses"] == {"with_usage": 1, "without_usage": 1}
+    assert note["usage_partial"] is True and "하한" in note["usage_partial_note"]
+    assert "unverified" in note and "usage_partial" not in note["unverified"]  # 두 표시는 별개
+    assert "missing" not in note
+    places = json.loads(web["attrs"]["langfuse.observation.metadata.places"])
+    assert sorted(p["input_tokens"] is None for p in places) == [False, True]
+
+
+def test_web_search_with_usage_on_every_response_is_not_partial(collector, monkeypatch):
+    enable(monkeypatch, collector)
+    fake_web_search(monkeypatch)
+    run("경주 운영시간", script=[
+        [("get_places_info", {"places": [{"name": "첨성대", "address": ADDRESS}, {"name": "대릉원", "address": ADDRESS}]})],
+        "알려 드릴게요",
+    ])
+    assert tracing.flush(10)
+    web = next(s for s in collector.spans() if s["name"] == "get_places_info")
+    note = json.loads(web["attrs"]["langfuse.observation.metadata.cost"])
+    assert note["usage_responses"] == {"with_usage": 2, "without_usage": 0} and "usage_partial" not in note
+
+
 def test_web_search_outside_a_question_records_nothing(collector, monkeypatch):
     import place_info
 
@@ -542,12 +578,20 @@ def _everything(collector: Collector) -> str:
     parts = [_decoded(spans)]
     for s in spans:
         parts += [s["name"], s["status"], json.dumps(s["resource"], ensure_ascii=False), json.dumps(s["events"], ensure_ascii=False)]
+        parts.append(json.dumps(s["scope"], ensure_ascii=False))
         parts += [k for k in s["attrs"]]
     return "\n".join(parts) + "\n" + collector.raw().decode("utf-8", "replace")
 
 
+# 이름 형식(영문·숫자·밑줄)이라 예전 상태 문구 검사를 통과하던 합성 값. 실제 키 형식이 아니다.
+STATUS_TOKEN = "SENTINEL" + "_status_" + "token42"
+SCOPE_TOKEN = "SENTINEL" + "-scope-" + "value77"
+
+
 def _inject_outside_attributes(monkeypatch):
-    """결함 주입: SDK의 가리기가 다루지 않는 곳(리소스, 이벤트, 상태 문구, span 이름, 허용 밖 속성 키와 값)에 비밀 값을 넣는다."""
+    """결함 주입: SDK의 가리기가 다루지 않는 곳(리소스, 이벤트, 상태 문구, span 이름, instrumentation scope,
+    허용 밖 속성 키와 값)에 비밀 값을 넣는다."""
+    from opentelemetry.sdk.util.instrumentation import InstrumentationScope
     from opentelemetry.trace import Status, StatusCode
 
     monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", f"leak.key={OPENAI_KEY},deployment={DB_URL}")
@@ -562,6 +606,13 @@ def _inject_outside_attributes(monkeypatch):
         span.set_attribute(f"langfuse.observation.metadata.{CLIENT_A}", "x")
         span.set_status(Status(StatusCode.ERROR, f"failed for {CLIENT_A}"))
         span.update_name(f"turn {IP}")
+        child = turn[0]._obs.start_observation(name="child", as_type="span")
+        child._otel_span.set_status(Status(StatusCode.ERROR, STATUS_TOKEN))
+        old = span._instrumentation_scope
+        span._instrumentation_scope = InstrumentationScope(
+            old.name, old.version, f"https://schema.invalid/{SCOPE_TOKEN}",
+            {**dict(old.attributes or {}), "leak": SCOPE_TOKEN, "authorization": f"Bearer {BEARER}"})
+        child.end()
         return turn
 
     monkeypatch.setattr(tracing, "_start_turn", leaky)
@@ -579,8 +630,11 @@ def test_whole_otlp_body_is_filtered_not_only_span_attributes(collector, monkeyp
     assert all(set(s["resource"]) <= {"langfuse.release", "langfuse.environment"} for s in spans)
     root = next(s for s in spans if not s["parent"])
     assert root["status"] == "" and "http.request.header.authorization" not in root["attrs"]
+    assert all(s["status"] == "" for s in spans)  # 상태 문구는 어떤 형식이든 보내지 않는다
+    assert all(s["scope"]["name"] == "langfuse-sdk" and s["scope"]["schema_url"] == "" for s in spans)
+    assert all(set(s["scope"]["attrs"]) == {"public_key"} and s["scope"]["version"] for s in spans)
     text = _everything(collector)
-    for v in (OPENAI_KEY, "SENTINELdbpass", BEARER, IP, CLIENT_A):
+    for v in (OPENAI_KEY, "SENTINELdbpass", BEARER, IP, CLIENT_A, STATUS_TOKEN, SCOPE_TOKEN):
         assert v not in text, v
 
 
@@ -588,12 +642,12 @@ def test_whole_otlp_check_catches_leaks_when_final_filter_is_off(collector, monk
     """검사 자체가 유효한지: 마지막 거름망(SafeSpanExporter)을 빼면 위 검사가 값을 찾아야 한다."""
     _sensitive_setup(monkeypatch)
     _inject_outside_attributes(monkeypatch)
-    monkeypatch.setattr(tracing, "_sanitize_span", lambda span: span)
+    monkeypatch.setattr(tracing, "_sanitize_span", lambda span, public_key=None: span)
     enable(monkeypatch, collector)
     run()
     tracing.flush(10)
     text = _everything(collector)
-    assert OPENAI_KEY in text and BEARER in text
+    assert OPENAI_KEY in text and BEARER in text and STATUS_TOKEN in text and SCOPE_TOKEN in text
 
 
 EMAIL = "traveler.SENTINEL@example.com"

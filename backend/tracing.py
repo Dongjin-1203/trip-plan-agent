@@ -168,7 +168,7 @@ def _build(conf: dict):
         tracer_provider=provider,
         mask=_mask_data,
         mask_otel_spans=_mask_spans,
-        span_exporter=SafeSpanExporter(inner),
+        span_exporter=SafeSpanExporter(inner, public_key=conf["public_key"]),
     )
     _quiet(lambda: atexit.unregister(c._resources.shutdown))
     _register_atexit()
@@ -454,7 +454,8 @@ def error_text(e: BaseException) -> str:
 
 
 # ── 내보내기 직전의 마지막 거름망 ─────────────────────────────────────
-_STATUS_TEXT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,80}")
+# OTel 상태 문구는 보내지 않는다(오류 종류는 허용 속성 status_message에 이미 있다). 상태는 코드만 남긴다.
+_SCOPE_NAME = "langfuse-sdk"
 _ALLOWED_ATTRS = frozenset({
     "langfuse.trace.name", "langfuse.trace.tags", "session.id", "langfuse.version", "langfuse.release", "langfuse.environment",
     "langfuse.observation.type", "langfuse.observation.level", "langfuse.observation.status_message",
@@ -472,11 +473,14 @@ class SafeSpanExporter:
     그래서 실제 전송 직전에 span을 새로 만든다.
     - 질문 루트를 만든 trace의 span만 보낸다(루트를 못 만들었을 때 부모 없는 trace가 따로 나가지 않게).
     - 속성은 허용 키만(metadata는 이름 형식 키만), 문자열은 한 번 더 가린다. 리소스는 release·environment만.
-    - 이벤트(예외 기록 등)와 링크는 보내지 않는다. 상태 문구는 예외 종류 이름 형식만 남긴다.
+    - 이벤트(예외 기록 등)와 링크는 보내지 않는다. 상태는 코드만 남기고 문구는 버린다.
+    - instrumentation scope는 SDK 이름·버전·설정된 public_key만으로 새로 만든다(다른 이름이면 span을 보내지 않는다).
+    - schema_url 등 나머지 직렬화 필드는 넘기지 않는다.
     span 하나를 처리하다 실패하면 그 span은 보내지 않는다."""
 
-    def __init__(self, inner):
+    def __init__(self, inner, public_key: str | None = None):
         self._inner = inner
+        self._public_key = public_key
 
     def export(self, spans):
         from opentelemetry.sdk.trace.export import SpanExportResult
@@ -484,7 +488,7 @@ class SafeSpanExporter:
         out = []
         for span in spans:
             try:
-                clean = _sanitize_span(span)
+                clean = _sanitize_span(span, self._public_key)
             except Exception:
                 clean = None
             if clean is not None:
@@ -500,7 +504,19 @@ class SafeSpanExporter:
         return self._inner.force_flush(timeout_millis=timeout_millis)
 
 
-def _sanitize_span(span):
+def _clean_scope(scope, public_key):
+    """SDK가 만든 scope만 받는다. 속성은 설정된 public_key와 같은 값만 남긴다(SDK·서버의 프로젝트 구분용)."""
+    from langfuse._version import __version__ as sdk_version
+    from opentelemetry.sdk.util.instrumentation import InstrumentationScope
+
+    if scope is None or scope.name != _SCOPE_NAME:
+        return None
+    attrs = (scope.attributes or {})
+    keep = {"public_key": public_key} if public_key and attrs.get("public_key") == public_key else None
+    return InstrumentationScope(_SCOPE_NAME, sdk_version if scope.version == sdk_version else None, None, keep)
+
+
+def _sanitize_span(span, public_key=None):
     from langfuse._client.attributes import LangfuseOtelSpanAttributes as A
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import ReadableSpan
@@ -515,8 +531,10 @@ def _sanitize_span(span):
             attrs[k] = _redact_attr(v)
     resource = Resource({k: redact_text(str(v)) for k, v in (span.resource.attributes if span.resource else {}).items()
                          if k in (A.RELEASE, A.ENVIRONMENT)})
-    desc = span.status.description
-    status = Status(span.status.status_code, desc if desc and _STATUS_TEXT.fullmatch(desc) else None)
+    scope = _clean_scope(span.instrumentation_scope, public_key)
+    if scope is None:
+        return None
+    status = Status(span.status.status_code)
     return ReadableSpan(
         name=redact_text(span.name)[:200],
         context=span.context,
@@ -529,7 +547,7 @@ def _sanitize_span(span):
         status=status,
         start_time=span.start_time,
         end_time=span.end_time,
-        instrumentation_scope=span.instrumentation_scope,
+        instrumentation_scope=scope,
     )
 
 
@@ -834,6 +852,14 @@ def record_web_search(model: str | None, places: list[dict]) -> None:
             sum(p.get("output_tokens") or 0 for p in known),
             sum(p.get("calls") or 0 for p in searched),
         )
+        # 응답별 usage 유무. 일부에만 있으면 토큰·토큰 비용은 있는 응답만 합친 값이라 부분 집계로 표시한다.
+        # (mini 모델 검색 블록이 usage에 들어 있는지 모른다는 unverified 표시와는 별개다.)
+        with_usage, without_usage = len(known), len(searched) - len(known)
+        meta["cost"]["usage_responses"] = {"with_usage": with_usage, "without_usage": without_usage}
+        if with_usage and without_usage:
+            meta["cost"]["usage_partial"] = True
+            meta["cost"]["usage_partial_note"] = (f"응답 {with_usage + without_usage}개 중 {without_usage}개에 usage가 없어"
+                                                  " 토큰 수와 토큰 비용은 usage가 있는 응답만 합친 하한값이다")
         meta["places"] = [{k: p.get(k) for k in ("place", "status", "cached", "calls", "searched", "drop", "input_tokens", "output_tokens")}
                           for p in places]
         output = [{"place": p.get("place"), "drop": p.get("drop"),

@@ -71,11 +71,14 @@ class Collector:
             for rs in req.resource_spans:
                 resource = {a.key: _value(a.value) for a in rs.resource.attributes}
                 for ss in rs.scope_spans:
+                    scope = {"name": ss.scope.name, "version": ss.scope.version, "schema_url": ss.schema_url,
+                             "attrs": {a.key: _value(a.value) for a in ss.scope.attributes}}
                     for sp in ss.spans:
                         out.append({
                             "trace_id": sp.trace_id.hex(), "span_id": sp.span_id.hex(), "parent": sp.parent_span_id.hex(),
                             "name": sp.name, "attrs": {a.key: _value(a.value) for a in sp.attributes},
                             "status": sp.status.message, "events": [e.name for e in sp.events], "resource": resource,
+                            "scope": scope,
                         })
         return out
 
@@ -149,8 +152,10 @@ def fake_chat_openai(**kw):
 WEB_TEXT = "```json\n{\"found\": true, \"weekly_hours\": {\"sat\": \"09:00-22:00\"}, \"closed_note\": null, \"notes\": \"WEBRAW 입장 마감 21:30\"}\n```\n출처: example"
 
 
-def fake_web_search(monkeypatch, text: str = WEB_TEXT, input_tokens: int = 9_000, output_tokens: int = 300) -> dict:
+def fake_web_search(monkeypatch, text: str = WEB_TEXT, input_tokens: int = 9_000, output_tokens: int = 300,
+                    usage_plan: list[bool] | None = None) -> dict:
     """place_info의 OpenAI 웹 검색을 네트워크 없이 흉내 낸다(실제 SDK + HTTP 대역). 응답은 tests/fixtures의 구조에 사용량을 더한 것.
+    usage_plan: 요청 순서대로 응답에 usage를 넣을지(False면 usage 없음). 없으면 모든 응답에 넣는다.
     반환 state["bodies"]: SDK가 보낸 요청 본문(프롬프트가 들어 있다). 추적에 이 값이 들어가면 안 된다."""
     import httpx
     import openai
@@ -163,10 +168,14 @@ def fake_web_search(monkeypatch, text: str = WEB_TEXT, input_tokens: int = 9_000
     base["usage"] = {"input_tokens": input_tokens, "input_tokens_details": {"cached_tokens": 0},
                      "output_tokens": output_tokens, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": input_tokens + output_tokens}
     state = {"bodies": []}
+    lock = __import__("threading").Lock()
 
     def handler(request):
-        state["bodies"].append(request.content.decode())
-        return httpx.Response(200, json=base)
+        with lock:
+            n = len(state["bodies"])
+            state["bodies"].append(request.content.decode())
+        body = base if usage_plan is None or usage_plan[n] else {k: v for k, v in base.items() if k != "usage"}
+        return httpx.Response(200, json=body)
 
     http = httpx.Client(transport=httpx.MockTransport(handler))
     monkeypatch.setattr(place_info, "OpenAI", lambda **kw: openai.OpenAI(**{**kw, "api_key": "test"}, http_client=http))
