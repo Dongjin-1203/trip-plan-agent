@@ -1,0 +1,18 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+# 파이썬
+.venv/
+__pycache__/
+*.pyc
+*.db
+.pytest_cache/
+# 프론트엔드(Next.js)
+node_modules/
+.next/
+out/
+# 기타
+.DS_Store
+# US-05 평가 원본 결과(기준선으로 남길 것만 backend/evals/baselines/로 옮겨 커밋한다)
+backend/evals/runs/
