@@ -6,6 +6,7 @@
 - 점수 항목 key(rubric.json items[].key), 중대 오류 key(rubric.json critical_errors[].key)"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -24,17 +25,28 @@ DEFAULT_OUT = harness.EVAL_DIR / "runs"
 DEFAULT_MAX_COST = 1.0
 
 
-def _git(*args: str) -> str | None:
+def _git(*args: str, raw: bool = False) -> str | None:
     try:
-        return subprocess.run(["git", *args], cwd=harness.EVAL_DIR, capture_output=True, text=True, timeout=20, check=True).stdout.strip()
+        out = subprocess.run(["git", *args], cwd=harness.EVAL_DIR, capture_output=True, timeout=20, check=True).stdout.decode("utf-8", "replace")
+        return out if raw else out.strip()
     except Exception:
         return None
 
 
 def code_version() -> dict:
     status = _git("status", "--porcelain")
-    return {"commit": _git("rev-parse", "HEAD"), "dirty": bool(status) if status is not None else None,
-            "dirty_files": len(status.splitlines()) if status else 0}
+    out = {"commit": _git("rev-parse", "HEAD"), "dirty": bool(status) if status is not None else None,
+           "dirty_files": len(status.splitlines()) if status else 0}
+    if status:
+        # 미커밋 변경을 나중에 커밋과 대조할 수 있게 diff 해시와 바뀐 경로를 남긴다(내용은 남기지 않는다).
+        # 해시 대상: git diff HEAD --binary(추적 파일의 스테이지·미스테이지 변경 모두). 추적하지 않는 파일은 경로만.
+        diff = _git("diff", "HEAD", "--binary", raw=True)
+        lines = (_git("status", "--porcelain", raw=True) or "").splitlines()
+        out["dirty_paths"] = sorted(line[3:] for line in lines if len(line) > 3)
+        out["untracked_paths"] = sorted(line[3:] for line in lines if line.startswith("??"))
+        out["diff_sha256"] = hashlib.sha256(diff.encode("utf-8")).hexdigest() if diff is not None else None
+        out["diff_note"] = "대조: git diff <commit> <나중 커밋> --binary | sha256sum (추적하지 않는 파일은 해시에 없고 untracked_paths에 경로만 있다)"
+    return out
 
 
 def _versions() -> dict:

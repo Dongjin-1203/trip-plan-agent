@@ -3,7 +3,8 @@
   run      사례 실행. --live가 없으면 호출하지 않고 예상 호출 수·비용만 보여 준다.
   estimate 예상 호출 수·비용만 보여 준다.
   score    채점이 끝난 scoresheet.json을 검증·집계한다.
-  compare  두 실행을 비교한다."""
+  compare  두 실행을 비교한다.
+  import-grading  채점 세션의 grading.json을 판정 그대로 표준 채점 파일·score_result.json으로 옮긴다."""
 from __future__ import annotations
 
 import argparse
@@ -68,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("score")
     s.add_argument("run_dir")
     s.add_argument("--sheet", help="채점 파일(기본 <run_dir>/scoresheet.json)")
+    s = sub.add_parser("import-grading")
+    s.add_argument("run_dir")
+    s.add_argument("--grader", required=True, help="채점한 세션(채점 파일의 grader 칸)")
     s = sub.add_parser("compare")
     s.add_argument("run_a")
     s.add_argument("run_b")
@@ -114,6 +118,17 @@ def main(argv: list[str] | None = None) -> int:
         (Path(args.run_dir) / "score_report.md").write_text(md, encoding="utf-8", newline="\n")
         print(md)
         return 0 if result["overall"] in ("통과", "불통과") else 1
+
+    if args.cmd == "import-grading":
+        from evals import import_grading, report
+
+        try:
+            result = import_grading.run(Path(args.run_dir), args.grader)
+        except import_grading.GradingImportError as err:
+            print(err)
+            return 2
+        print(report.score_md(result))
+        return 0
 
     if args.cmd == "compare":
         from evals import report

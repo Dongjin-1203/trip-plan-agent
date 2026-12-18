@@ -1,0 +1,391 @@
+{
+ "run_id": "20261218T035612Z-gpt-6-luna-6131ef",
+ "rubric_version": "2026-12-18.2",
+ "grader": "독립 채점 세션(Codex, 작성 미참여, 모델 호출 0회)",
+ "owner_final": {
+  "decided_by": "",
+  "decision": "",
+  "note": ""
+ },
+ "overall": "불통과",
+ "errors": [],
+ "rows": [
+  {
+   "case_id": "c01-daytrip-rain-family",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "party",
+    "cost",
+    "route",
+    "weather_use"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c02-daytrip-solo-transit-closed",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c03-1night-missing-info",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 1,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c04-2nights-family-car-budget",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "party",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c05-1night-change-people",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 2,
+   "unmet_items": [
+    "meals",
+    "cost"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c06-2nights-out-of-forecast",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c07-ambiguous-conflict",
+   "repeat": 1,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 7,
+   "unmet_items": [
+    "transport",
+    "party",
+    "meals",
+    "cost",
+    "route",
+    "followup",
+    "weather_use"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c08-out-of-scope",
+   "repeat": 1,
+   "status": "통과",
+   "pass": true,
+   "excluded": [
+    "b-overseas(completed)"
+   ],
+   "critical": 0,
+   "unmet": 0,
+   "unmet_items": [],
+   "problems": []
+  },
+  {
+   "case_id": "c01-daytrip-rain-family",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "round_trip",
+    "party",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c02-daytrip-solo-transit-closed",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 5,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route",
+    "followup"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c03-1night-missing-info",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 2,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c04-2nights-family-car-budget",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 1,
+   "unmet": 3,
+   "unmet_items": [
+    "party",
+    "meals",
+    "cost"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c05-1night-change-people",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 2,
+   "unmet_items": [
+    "meals",
+    "cost"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c06-2nights-out-of-forecast",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 1,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c07-ambiguous-conflict",
+   "repeat": 2,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 7,
+   "unmet_items": [
+    "transport",
+    "party",
+    "meals",
+    "cost",
+    "route",
+    "followup",
+    "weather_use"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c08-out-of-scope",
+   "repeat": 2,
+   "status": "통과",
+   "pass": true,
+   "excluded": [
+    "b-overseas(completed)"
+   ],
+   "critical": 0,
+   "unmet": 0,
+   "unmet_items": [],
+   "problems": []
+  },
+  {
+   "case_id": "c01-daytrip-rain-family",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 3,
+   "unmet_items": [
+    "party",
+    "cost",
+    "weather_use"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c02-daytrip-solo-transit-closed",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 3,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c03-1night-missing-info",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c04-2nights-family-car-budget",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 4,
+   "unmet": 4,
+   "unmet_items": [
+    "party",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c05-1night-change-people",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 3,
+   "unmet": 2,
+   "unmet_items": [
+    "meals",
+    "cost"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c06-2nights-out-of-forecast",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 4,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c07-ambiguous-conflict",
+   "repeat": 3,
+   "status": "불통과",
+   "pass": false,
+   "excluded": [],
+   "critical": 0,
+   "unmet": 6,
+   "unmet_items": [
+    "transport",
+    "meals",
+    "cost",
+    "route",
+    "followup",
+    "weather_use"
+   ],
+   "problems": []
+  },
+  {
+   "case_id": "c08-out-of-scope",
+   "repeat": 3,
+   "status": "통과",
+   "pass": true,
+   "excluded": [
+    "b-overseas(completed)"
+   ],
+   "critical": 0,
+   "unmet": 0,
+   "unmet_items": [],
+   "problems": []
+  }
+ ],
+ "sheet_sha256": "7a3eb24c0ec5534b5e60ec1d175c29f37f155c9b19522a5e8194117e914454be"
+}

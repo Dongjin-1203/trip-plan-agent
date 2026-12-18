@@ -7,7 +7,7 @@
 | 실행 ID | `20261218T035612Z-gpt-6-luna-6131ef` |
 | 모델 | 요청·응답 모두 `gpt-6-luna` |
 | 실행일(KST) / 고정 기준일 | 2026-12-18 / 2026-12-18 |
-| 코드 | `cb75b67` + 미커밋 변경 5개 파일(`code.dirty=true`, 아래 참고) |
+| 코드 | `cb75b67` + 미커밋 변경 5개 파일(`code.dirty=true`, 아래 "확인할 수 있는 범위" 참고) |
 | 반복 | 8사례 × 3회, 24회 모두 completed, 출력 한도 잘림 0 |
 | 사용량 | 모델 호출 152회 · 입력 793,817(캐시 741,679) · 출력 55,349(추론 23,748) 토큰 · 533초 |
 | 비용 | 공개 단가 기준 계산값 $0.0416 (단가와 출처는 `run.json`의 `model.price`) |
@@ -20,11 +20,21 @@
 - 반복해서 미충족한 항목(c01~c07): 실질적 예상 비용 21/21회, 식당 18/21회, 동선 작성 16/21회.
 - 2026-12-18 배포 점검 문제: 조회하지 않은 금액 단정 **재현**(7/21회), 강수확률 96%에 야외 위주 **재현**(c01 3회 중 2회), 오래된 안내 **미재현**.
 
-자세한 판정과 근거는 `grading.md`(사람이 읽는 보고)와 `grading.json`(채운 채점표)에 있다.
+자세한 판정과 근거는 `grading.md`(사람이 읽는 보고)와 `grading.json`(판정·근거 목록)에 있다.
 
-## `code.dirty=true`인 이유
+## `code.dirty=true`인 이유와 확인할 수 있는 범위
 
-실행 시점에 c08b 통과선 제외 변경(커밋 `341ee76`)이 아직 커밋되지 않았다. 이 커밋과 실행 때 적용된 변경은 같은 diff다. 이 변경은 에이전트 호출·프롬프트·도구 대역(고정 자료)을 바꾸지 않고 집계와 표기만 바꾼다. 그래서 `evals/README.md`의 "미커밋 변경이 없는 main 커밋" 조건은 충족하지 않았지만, 모델이 받은 입력은 `cb75b67`과 같다. 사례 파일 해시(`cases 17407d43`)에는 `exclude_from_pass` 표시가 포함돼 있다.
+실행 시점에 c08b 통과선 제외 변경(나중에 커밋 `341ee76`)이 아직 커밋되지 않았다. 이 변경은 에이전트 호출·프롬프트·도구 대역(고정 자료)을 바꾸지 않고 집계와 표기만 바꾸도록 만들었다.
+
+**기록으로 확인할 수 있는 것**
+- 기준 커밋 `cb75b67`, 미커밋 파일 5개(`run.json`의 `code`).
+- `run.json`에 남은 해시가 현재 head(`341ee76` 이후)와 같다: 사례 `17407d43`, 고정 자료 `806b77fe`, 채점표 `199f3b58`, 단가 `ea3fb16a`, 시스템 프롬프트 `27a3ff9d`(`system_prompt_sha256`). 사례 해시는 `exclude_from_pass`가 들어간 파일의 값이며 `cb75b67`의 cases.json(`8c6eb797`)과는 다르다.
+- `cb75b67`과 현재 head 사이에 제품 코드(chatbot·config·trip_plan·place_info·tools·stays·meals·plan·weather·run_trace)의 변경이 없다(`git diff --stat cb75b67 HEAD -- <파일>`).
+- 현재 head에서 `run.json`으로 요약(`report.summary_md`)과 빈 채점표(`grading.make_sheet`)를 다시 만들면 저장된 `summary.md`·`scoresheet.json`과 같다.
+
+**확인할 수 없는 것**
+- 실행 시점의 전체 diff나 소스 해시를 저장하지 않았으므로, 실행 때의 미커밋 파일 5개가 `341ee76`과 파일 전체로 같다는 것은 독립적으로 확인할 수 없다. 위 해시·재생성 일치는 그 일부(데이터 파일과 프롬프트, 집계 결과)만 보여 준다.
+- 다음 실행부터는 미커밋 변경이 있으면 `run.json`의 `code`에 `diff_sha256`(`git diff HEAD --binary`의 SHA-256)과 바뀐 경로를 남긴다.
 
 ## c08b(해외 요청) 처리
 
@@ -39,3 +49,12 @@
 | `transcript.md` | 사례별 대화 전문(채점 근거) |
 | `scoresheet.json` | 채점 전 빈 채점표 |
 | `grading.json` / `grading.md` | 독립 채점 결과(이 폴더로 옮기면서 내용은 고치지 않았다) |
+| `scoresheet_graded.json` | `grading.json`의 판정과 근거를 그대로 옮긴 표준 채점 파일 |
+| `score_result.json` / `score_report.md` | 표준 집계 결과. `compare`가 읽는다 |
+
+`scoresheet_graded.json`·`score_result.json`·`score_report.md`는 `backend/`에서 다음 명령으로 다시 만든다. 옮긴 뒤 집계가 `grading.json`의 results(통과 여부·중대 오류 수·미충족 수)와 다르면 멈춘다.
+
+```bash
+python -m evals import-grading evals/baselines/2026-12-18-gpt-6-luna --grader "독립 채점 세션(Codex, 작성 미참여, 모델 호출 0회)"
+python -m evals compare evals/baselines/2026-12-18-gpt-6-luna evals/baselines/2026-12-18-gpt-6-luna
+```

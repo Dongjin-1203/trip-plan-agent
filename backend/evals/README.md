@@ -31,6 +31,8 @@
 
 # 3) 채점: 실행 폴더의 scoresheet.json을 채운 뒤 검증·집계
 .venv/Scripts/python -m evals score evals/runs/<run_id>
+#    채점 세션이 판정을 grading.json(decisions·results)으로 남겼다면 판정을 바꾸지 않고 표준 파일로 옮긴다:
+.venv/Scripts/python -m evals import-grading evals/runs/<run_id> --grader "<채점 세션>"
 
 # 4) 두 실행 비교
 .venv/Scripts/python -m evals compare evals/runs/<A> evals/runs/<B> --out compare.md
@@ -49,7 +51,7 @@
 | `summary.md` | 사례별 요약. 준비되지 않은 조회가 있으면 ⚠로 표시 |
 | `transcript.md` | 채점자가 읽을 대화 기록(동의 상태, 도구 호출, 조회 결과) |
 | `scoresheet.json` | 채점 파일. 코드가 확정한 칸과, 사례·코드가 정한 해당 없음은 미리 채워져 있다 |
-| `score_result.json`, `score_report.md` | `score` 명령의 결과 |
+| `score_result.json`, `score_report.md` | `score`(또는 `import-grading`) 명령의 결과. `compare`가 읽는다 |
 
 이름은 나중에 Langfuse 등에 그대로 올릴 수 있게 고정한다: 실행 `run_id`, 사례 `case_id`, 대화 `dialog_id`, 반복 `repeat`, 턴 `turn`, 점수 항목 `rubric.json items[].key`, 중대 오류 `critical_errors[].key`.
 
