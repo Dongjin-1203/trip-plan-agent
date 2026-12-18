@@ -1,4 +1,5 @@
 """FastAPI 앱. 챗봇 로직(chatbot.ask_events)을 HTTP API로 감싸고, 대화는 DB에 사용자별로 저장한다. 계약: docs/API.md"""
+import asyncio
 import json
 import logging
 import re
@@ -9,7 +10,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.background import BackgroundTask
 
 import config
 import place_info
@@ -40,7 +40,10 @@ async def lifespan(app: FastAPI):
     except Exception:  # 인스턴스가 동시에 시작해 테이블 생성이 겹쳐도 서버는 뜨게 한다
         logger.exception("init_db failed")
     place_info.set_cache(infocache.get, infocache.put)
+    # 추적 클라이언트는 별도 스레드에서 만든다(요청 처리에서 기다리지 않는다). 시작을 오래 막지 않도록 기다림에는 상한을 둔다.
+    await asyncio.to_thread(tracing.warm_up)
     yield
+    await asyncio.to_thread(tracing.shutdown)  # 남은 전송은 SHUTDOWN_WAIT_SECONDS까지만 기다린다
 
 
 app = FastAPI(title="Travel Chatbot API", version="1.0", lifespan=lifespan)
@@ -149,7 +152,9 @@ def _sse(event: str, data: dict) -> str:
 
 
 def flush_traces() -> None:
-    """응답 직후 쌓인 trace를 보낸다. Cloud Run은 응답이 끝나면 CPU를 줄이므로 여기서 보내되, 기다림에는 상한을 둔다."""
+    """이번 질문의 trace를 보낸다. 마지막 SSE 이벤트(final·error)를 보낸 뒤, 응답을 닫기 전에 부른다.
+    요청 기반 결제의 Cloud Run은 요청을 처리하는 동안에만 CPU를 준다. 응답이 끝난 뒤의 백그라운드 작업은 CPU가 보장되지 않아
+    응답을 닫기 전에 보낸다. 사용자는 답을 이미 받았고(화면은 final 이벤트에서 끝난다) 기다림은 FLUSH_WAIT_SECONDS를 넘지 않는다."""
     tracing.flush()
 
 
@@ -203,6 +208,8 @@ def _chat_stream(session_id: str, client_id: str, question: str, food_request: d
                 {"role": "assistant", "content": error, "question": question, "error": True},
             ])
             yield _sse("error", {"message": error, "retryable": True})
+        db.close()
+        flush_traces()
     finally:
         db.close()
 
@@ -251,5 +258,4 @@ def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client
         _chat_stream(session_id, client_id, req.message, food_request, req.retry, req.regenerate),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        background=BackgroundTask(flush_traces),
     )

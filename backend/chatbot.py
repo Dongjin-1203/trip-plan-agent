@@ -86,7 +86,7 @@ def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = No
             raise PlaceSearchError("알 수 없는 도구입니다.")
         # 장소 정보 조회는 웹 검색 모델 호출이라 generation으로 남긴다(원문·토큰·비용은 place_info가 채운다).
         web = call["name"] == "get_places_info"
-        with tracing.span(call["name"], as_type="generation" if web else "tool", input=_tool_input(args),
+        with tracing.span(call["name"], as_type="generation" if web else "tool", input=_tool_input(call["name"], args),
                           model=place_info._model() if web else None) as obs, place_info.use_budget(budget):
             result = tool.invoke(args)
             if not web:
@@ -135,13 +135,45 @@ def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = No
     return ToolMessage(content=content, tool_call_id=call["id"]), log
 
 
-def _tool_input(args):
-    """도구 observation의 입력. 주소는 빼고 조건(지역, 종류, 날짜, 인원)과 장소명만 남긴다."""
-    if isinstance(args, dict):
-        return {k: _tool_input(v) for k, v in args.items() if k != "address"}
-    if isinstance(args, list):
-        return [_tool_input(v) for v in args]
-    return args
+# 도구 observation에 남기는 인자. 도구마다 허용 필드만 남긴다(모델이 다른 필드나 헤더 같은 값을 섞어 보내도 빠진다).
+TOOL_INPUT_FIELDS = {
+    "search_places": ("region", "category"),
+    "get_weather": ("region", "date"),
+    "find_stays": ("keyword", "check_in", "check_out", "adults", "children", "domestic"),
+    "get_places_info": ("places", "kind", "dates"),  # places는 장소명만(주소는 빼고)
+    "save_trip_info": ("destination", "start_date", "nights", "adults", "children", "need_stay", "budget", "style"),
+    "confirm_trip_plan": (),
+    "draft_travel_plan": (),
+}
+FOOD_INPUT_FIELDS = ("start_date", "days", "departure", "return_time")
+
+
+def _scalar(v):
+    """숫자·참거짓과 짧은 문자열만 남긴다."""
+    if isinstance(v, (bool, int, float)) or v is None:
+        return v
+    if isinstance(v, str):
+        return v[:80]
+    return None
+
+
+def _tool_input(name: str, args) -> dict:
+    """도구 observation의 입력. 조건(지역, 종류, 날짜, 인원)과 장소명만 남긴다. 모르는 도구는 아무것도 남기지 않는다."""
+    if not isinstance(args, dict):
+        return {}
+    out = {}
+    for k in TOOL_INPUT_FIELDS.get(name, ()):
+        if k not in args:
+            continue
+        v = args[k]
+        if k == "places":
+            v = [{"name": _scalar(p.get("name"))} for p in v if isinstance(p, dict)][:20] if isinstance(v, list) else []
+        elif k == "dates":
+            v = [_scalar(d) for d in v][:10] if isinstance(v, list) else []
+        else:
+            v = _scalar(v)
+        out[k] = v
+    return out
 
 
 WEATHER_KEYS = ("status", "region", "date", "weekday", "temp_max", "temp_min", "precip_prob", "source")
@@ -160,7 +192,7 @@ def _tool_output(result) -> dict:
 
 def _traced_food(food_request: dict, region: str, places: list[dict]):
     """맛집 추천(코드가 끼니를 계산하고 반경 검색)을 도구 observation 하나로 기록한다. 끼니별 검색은 따로 기록하지 않는다."""
-    obs = tracing.start("plan_food", as_type="tool", input=food_request)
+    obs = tracing.start("plan_food", as_type="tool", input={k: _scalar(food_request.get(k)) for k in FOOD_INPUT_FIELDS})
     try:
         food = yield from plan_food(food_request, region, places)
     except BaseException as e:
@@ -342,7 +374,8 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
     return tracing.traced_turn(
         _ask_events(question, history, facts, offer_pending, food_request),
         name="travel_chat_turn",
-        input={"question": question, "history_messages": len(history or []), "offer_pending": offer_pending, "food_request": food_request},
+        input={"question": question, "history_messages": len(history or []), "offer_pending": offer_pending,
+               "food_request": {k: _scalar(food_request.get(k)) for k in FOOD_INPUT_FIELDS} if isinstance(food_request, dict) else None},
         session_id=trace.get("session_id"),
         tags=trace.get("tags"),
         metadata={"model": get_model_name(), "web_search_model": place_info._model()},

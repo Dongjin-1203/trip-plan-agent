@@ -145,8 +145,10 @@ def _note(**values) -> None:
 
 
 def _usage(resp) -> dict:
-    """응답의 토큰 사용량. 없는 값은 0."""
+    """응답의 토큰 사용량. 응답에 usage가 없으면 모두 None(0으로 채우면 비용이 0으로 보인다)."""
     usage = getattr(resp, "usage", None)
+    if usage is None:
+        return {"input_tokens": None, "cached_tokens": None, "output_tokens": None}
     details = getattr(usage, "input_tokens_details", None)
     return {
         "input_tokens": getattr(usage, "input_tokens", 0) or 0,
@@ -356,7 +358,7 @@ def lookup_places_info(places: list[dict], kind: str = "attraction", dates: list
         if d is not None and d not in days:
             days.append(d)
     budget = _budget.get() or SearchBudget()  # 작업 스레드에는 문맥이 이어지지 않아 여기서 꺼내 넘긴다
-    entries = [{"place": r.name, "cached": False} for r in refs]  # 장소별 추적 기록(장소명, 검색 횟수, 토큰, 원문, 버린 이유)
+    entries = [{"place": r.name, "address": r.address, "cached": False} for r in refs]  # 장소별 추적 기록(장소명, 검색 횟수, 토큰, 원문, 버린 이유)
     with ThreadPoolExecutor(max_workers=3) as pool:  # 장소마다 빈 문맥에서 실행해 기록이 섞이지 않게 한다
         results = list(pool.map(lambda r, e: Context().run(_traced_one, r, kind, budget, e), refs, entries))
     for entry, r in zip(entries, results):

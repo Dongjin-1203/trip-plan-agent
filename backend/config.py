@@ -3,8 +3,10 @@ import os
 
 from dotenv import load_dotenv
 
-# 시스템 환경변수에 남은 예전 키보다 .env 값을 우선한다.
-load_dotenv(override=True)
+# 시스템 환경변수에 남은 예전 키보다 .env 값을 우선한다. 테스트는 TRAVEL_SKIP_DOTENV=1로 읽지 않는다(tests/conftest.py):
+# 읽으면 개발용 키와 DB 주소가 테스트가 정한 값을 덮어쓴다.
+if os.getenv("TRAVEL_SKIP_DOTENV") != "1":
+    load_dotenv(override=True)
 
 def get_setting(name: str) -> str:
     """설정 값을 환경변수에서 읽는다. 로컬은 .env, Cloud Run은 Secret Manager/환경변수로 들어온다. 없으면 빈 문자열."""

@@ -139,6 +139,9 @@ export default function Chat() {
         } else if (ev.type === "final") {
           ended = "final";
           setMessages((m) => [...m, ev.message]); // 임시 토큰 표시를 저장된 최종본으로 교체
+          // 서버는 final 뒤 응답을 닫기 전에 실행 기록을 보낸다(최대 2초). 답은 이미 받았으니 화면은 여기서 턴을 끝낸다.
+          setLive(null);
+          setBusy(false);
         } else if (ev.type === "error") {
           ended = "error";
           let reloaded = false;

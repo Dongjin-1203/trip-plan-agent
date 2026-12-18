@@ -24,11 +24,13 @@ class Collector:
         self.mode, self.delay = mode, delay
         self.bodies: list[bytes] = []
         self.hits = 0
+        self.paths: list[str] = []  # 받은 요청 경로(OTLP 말고 다른 경로, 예: 미디어 업로드가 오는지 본다)
         collector = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 collector.hits += 1
+                collector.paths.append(self.path)
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if self.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -93,6 +95,7 @@ def enable(monkeypatch, collector: Collector) -> str:
     monkeypatch.setenv("LANGFUSE_BASE_URL", collector.url)
     monkeypatch.setenv("APP_VERSION", "abc1234")
     tracing.reset()
+    assert tracing.warm_up(10)  # 운영에서는 앱 시작(lifespan) 때 만든다
     return pk
 
 

@@ -1,14 +1,67 @@
+import ipaddress
 import os
+import socket
 import sys
 import tempfile
 from pathlib import Path
 
 # api 모듈을 불러오기 전에 테스트용 설정을 정한다(실제 키·DB·트레이싱을 쓰지 않는다).
+# .env를 읽지 않는다(config.py). 읽으면 개발용 키와 DB 주소가 아래 값을 덮어쓴다.
+os.environ["TRAVEL_SKIP_DOTENV"] = "1"
 _TMP = tempfile.mkdtemp(prefix="travel_api_test_")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TMP, 'test.db').as_posix()}"
-# 추적 키를 지워 Langfuse로 아무것도 보내지 않는다. 추적 테스트는 tracekit의 로컬 수집기로만 켠다.
-for _name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL", "LANGFUSE_HOST", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY"):
+# 실제 키를 지운다. 키가 필요한 테스트는 가짜 값을 직접 넣는다. 추적 테스트는 tracekit의 로컬 수집기로만 켠다.
+for _name in ("OPENAI_API_KEY", "KAKAO_REST_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL", "LANGFUSE_HOST",
+              "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY", "LANGSMITH_ENDPOINT", "LANGCHAIN_ENDPOINT", "OTEL_RESOURCE_ATTRIBUTES"):
     os.environ.pop(_name, None)
+
+# 외부 연결 차단: 이 PC(loopback) 밖으로 나가는 연결과 이름 조회를 막고 기록한다. 대역이 빠진 테스트가 실제 OpenAI·카카오·
+# Langfuse·LangSmith로 요청을 보내지 못하게 한다. 막힌 시도는 BLOCKED_CONNECTIONS에 남는다.
+BLOCKED_CONNECTIONS: list[str] = []
+_LOCAL_NAMES = {"localhost", "testserver"}
+_real_getaddrinfo = socket.getaddrinfo
+_real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+
+
+def _is_local(host) -> bool:
+    if host is None:
+        return True
+    host = host.decode() if isinstance(host, bytes) else str(host)
+    if host in _LOCAL_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def _guarded_getaddrinfo(host, *args, **kwargs):
+    if not _is_local(host):
+        BLOCKED_CONNECTIONS.append(f"dns:{host}")
+        raise socket.gaierror(socket.EAI_NONAME, "external network blocked in tests")
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
+def _check_address(address):
+    if isinstance(address, tuple) and address and not _is_local(address[0]):
+        BLOCKED_CONNECTIONS.append(f"connect:{address[0]}")
+        raise OSError("external network blocked in tests")
+
+
+def _guarded_connect(self, address):
+    _check_address(address)
+    return _real_connect(self, address)
+
+
+def _guarded_connect_ex(self, address):
+    _check_address(address)
+    return _real_connect_ex(self, address)
+
+
+socket.getaddrinfo = _guarded_getaddrinfo
+socket.socket.connect = _guarded_connect
+socket.socket.connect_ex = _guarded_connect_ex
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import json  # noqa: E402
