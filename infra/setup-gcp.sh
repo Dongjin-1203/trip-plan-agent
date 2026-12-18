@@ -72,7 +72,6 @@ bind "$API_SA" roles/cloudsql.client                 # Cloud SQL 접속
 bind "$BUILD_SA" roles/run.admin                      # Cloud Run 배포
 bind "$BUILD_SA" roles/artifactregistry.writer        # 이미지 푸시
 bind "$BUILD_SA" roles/logging.logWriter              # 빌드 로그
-bind "$BUILD_SA" roles/secretmanager.viewer           # 배포 때 LangSmith 키가 있는지 확인(값은 읽지 못함)
 # 빌드 계정이 실행용 서비스 계정을 "대신 사용"할 수 있어야 배포할 수 있다
 for sa in "$API_SA" "$WEB_SA"; do
   gcloud iam service-accounts add-iam-policy-binding "$sa@${SA_DOMAIN}" \
@@ -101,7 +100,9 @@ prompt_secret() {  # prompt_secret <이름> <설명> <필수 여부 yes|no>
 }
 prompt_secret OPENAI_API_KEY      "OpenAI API 키" yes
 prompt_secret KAKAO_REST_API_KEY  "카카오 REST API 키" yes
-prompt_secret LANGSMITH_API_KEY   "LangSmith API 키(트레이싱용, 선택)" no
+# Langfuse 추적(선택). 두 키가 모두 있어야 켜진다. 하나만 넣으면 추적 없이 배포된다.
+prompt_secret LANGFUSE_PUBLIC_KEY "Langfuse 공개 키 pk-lf-...(추적용, 선택)" no
+prompt_secret LANGFUSE_SECRET_KEY "Langfuse 비밀 키 sk-lf-...(추적용, 선택)" no
 
 step "5. Cloud SQL (PostgreSQL) — 켜져 있는 동안 계속 과금돼요"
 if gcloud sql instances describe "$DB_INSTANCE" >/dev/null 2>&1; then
@@ -138,11 +139,20 @@ else
 fi
 
 step "6. 백엔드 서비스 계정에 시크릿 읽기 권한"
-for secret in OPENAI_API_KEY KAKAO_REST_API_KEY DATABASE_URL LANGSMITH_API_KEY; do
+for secret in OPENAI_API_KEY KAKAO_REST_API_KEY DATABASE_URL LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
   if gcloud secrets describe "$secret" >/dev/null 2>&1; then
     gcloud secrets add-iam-policy-binding "$secret" \
       --member "serviceAccount:${API_SA}@${SA_DOMAIN}" --role roles/secretmanager.secretAccessor >/dev/null
     ok "$secret"
+  fi
+done
+# 빌드 계정은 배포 때 Langfuse 키 시크릿 두 개의 상태와 권한 정책만 본다(값은 읽지 못함). 그래서 프로젝트 전체가 아니라
+# 이 두 시크릿에만 조회 역할을 준다. 예전 설정이 프로젝트 단위로 준 역할은 오너가 지운다(infra/setup-gcp.md).
+for secret in LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
+  if gcloud secrets describe "$secret" >/dev/null 2>&1; then
+    gcloud secrets add-iam-policy-binding "$secret" \
+      --member "serviceAccount:${BUILD_SA}@${SA_DOMAIN}" --role roles/secretmanager.viewer >/dev/null
+    ok "$secret (빌드 계정 조회)"
   fi
 done
 

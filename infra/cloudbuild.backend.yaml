@@ -14,6 +14,8 @@ substitutions:
   _IP_RATE_PER_DAY: "40"       # IP별 하루 요청 상한, 한국 시간 자정 초기화
   _SERVICE_RATE_PER_DAY: "200" # 서비스 전체(모든 사용자 합산) 하루 요청 상한, 한국 시간 자정 초기화
   _WEB_SEARCH_PER_REQUEST: "12" # 요청 하나가 새로 실행하는 웹 검색 도구 호출 상한(캐시 제외)
+  _LANGFUSE_BASE_URL: https://jp.cloud.langfuse.com  # 추적 서버 주소. 직접 설치로 옮기면 이 값만 바꾼다
+  _LANGFUSE_TRACING: "on"      # off로 바꾸면 키가 있어도 추적 없이 배포한다
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -45,22 +47,61 @@ steps:
         # 셸 변수는 Cloud Build 치환과 겹치지 않게 $$ 로 쓴다.
         SECRETS="OPENAI_API_KEY=OPENAI_API_KEY:latest,KAKAO_REST_API_KEY=KAKAO_REST_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest"
         ENVS="TRUST_CLIENT_IP_HEADER=true,RATE_LIMIT_PER_MINUTE=${_RATE_PER_MINUTE},RATE_LIMIT_PER_DAY=${_RATE_PER_DAY},IP_RATE_LIMIT_PER_MINUTE=${_IP_RATE_PER_MINUTE},IP_RATE_LIMIT_PER_DAY=${_IP_RATE_PER_DAY},SERVICE_RATE_LIMIT_PER_DAY=${_SERVICE_RATE_PER_DAY},WEB_SEARCH_LIMIT_PER_REQUEST=${_WEB_SEARCH_PER_REQUEST}"
-        # LangSmith 키 값이 시크릿에 있을 때만 트레이싱을 켠다
-        if gcloud secrets versions list LANGSMITH_API_KEY --limit 1 --format='value(name)' 2>/dev/null | grep -q .; then
-          SECRETS="$$SECRETS,LANGSMITH_API_KEY=LANGSMITH_API_KEY:latest"
-          ENVS="$$ENVS,LANGSMITH_PROJECT=travel-chatbot"
+        # 배포한 코드 버전(커밋 SHA). 추적의 release·version에 남는다. 트리거가 아닌 수동 빌드는 COMMIT_SHA가 비어 빌드 ID를 쓴다.
+        APP_VERSION="$COMMIT_SHA"
+        [ -n "$$APP_VERSION" ] || APP_VERSION="build-$BUILD_ID"
+        ENVS="$$ENVS,APP_VERSION=$$APP_VERSION"
+        # Langfuse 추적(선택 기능): 아래를 모두 만족할 때만 켠다. 하나라도 아니면 추적 없이 배포한다(배포는 실패하지 않는다).
+        # - 두 키 시크릿의 최신 버전이 사용 가능(ENABLED). 그 버전 번호로 고정해 넘긴다(확인한 버전과 연결하는 버전이 같게).
+        # - 백엔드 계정에 시크릿 단위의 조건 없는 secretAccessor 바인딩이 있다. 값은 읽지 않고 상태와 정책만 본다.
+        # - 그래도 Cloud Run이 배포 때 권한 검사에서 거부하면(예: 바인딩 밖의 거부 정책) 추적을 빼고 한 번 더 배포한다.
+        API_MEMBER="serviceAccount:${_API_SA}@$PROJECT_ID.iam.gserviceaccount.com"
+        enabled_version() {  # 최신 버전이 사용 가능하면 그 번호를 출력한다(한 번 조회한 상태와 번호). 아니면 빈 값
+          local state ver
+          read -r state ver < <(gcloud secrets versions describe latest --secret "$$1" --format='value(state,name.basename())' 2>/dev/null || true) || true
+          [ "$${state:-}" = ENABLED ] && echo "$${ver:-}" || true
+        }
+        readable() {  # 조건(condition)이 붙은 바인딩은 만료·제한될 수 있어 세지 않는다
+          [ -n "$$(gcloud secrets get-iam-policy "$$1" --flatten='bindings[].members' \
+                --filter='bindings.role=roles/secretmanager.secretAccessor AND -bindings.condition:*' \
+                --format='value(bindings.members)' 2>/dev/null | grep -Fx "$$API_MEMBER" || true)" ]
+        }
+        LANGFUSE=on
+        LANGFUSE_SECRETS=""
+        [ "${_LANGFUSE_TRACING}" = on ] || { echo "Langfuse: _LANGFUSE_TRACING=${_LANGFUSE_TRACING}라 추적 없이 배포합니다."; LANGFUSE=off; }
+        for s in LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY; do
+          [ "$$LANGFUSE" = on ] || break
+          v="$$(enabled_version "$$s")"
+          if ! [[ "$$v" =~ ^[0-9]+$$ ]]; then
+            echo "Langfuse: $$s 시크릿에 사용 가능한 값이 없어 추적 없이 배포합니다."; LANGFUSE=off
+          elif ! readable "$$s"; then
+            echo "Langfuse: ${_API_SA}에 $$s 읽기 권한(조건 없는 시크릿 단위 바인딩)이 없어 추적 없이 배포합니다."; LANGFUSE=off
+          else
+            LANGFUSE_SECRETS="$$LANGFUSE_SECRETS,$$s=$$s:$$v"
+          fi
+        done
+        deploy() {  # deploy <시크릿 목록> <환경변수 목록>
+          gcloud run deploy ${_SERVICE} \
+            --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID \
+            --region ${_REGION} \
+            --service-account ${_API_SA}@$PROJECT_ID.iam.gserviceaccount.com \
+            --no-allow-unauthenticated \
+            --add-cloudsql-instances $PROJECT_ID:${_REGION}:${_DB_INSTANCE} \
+            --set-secrets "$$1" \
+            --set-env-vars "$$2" \
+            --min-instances 0 --max-instances ${_MAX_INSTANCES} \
+            --cpu 1 --memory 512Mi --concurrency 20 --timeout 300 \
+            --quiet
+        }
+        if [ "$$LANGFUSE" = on ]; then
+          echo "Langfuse: 추적을 켜고 배포합니다(${_LANGFUSE_BASE_URL})."
+          if ! deploy "$$SECRETS$$LANGFUSE_SECRETS" "$$ENVS,LANGFUSE_BASE_URL=${_LANGFUSE_BASE_URL},LANGFUSE_TRACING_ENVIRONMENT=production"; then
+            echo "Langfuse: 추적을 켠 배포가 실패해 추적 없이 다시 배포합니다."
+            deploy "$$SECRETS" "$$ENVS"
+          fi
+        else
+          deploy "$$SECRETS" "$$ENVS"
         fi
-        gcloud run deploy ${_SERVICE} \
-          --image ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID \
-          --region ${_REGION} \
-          --service-account ${_API_SA}@$PROJECT_ID.iam.gserviceaccount.com \
-          --no-allow-unauthenticated \
-          --add-cloudsql-instances $PROJECT_ID:${_REGION}:${_DB_INSTANCE} \
-          --set-secrets "$$SECRETS" \
-          --set-env-vars "$$ENVS" \
-          --min-instances 0 --max-instances ${_MAX_INSTANCES} \
-          --cpu 1 --memory 512Mi --concurrency 20 --timeout 300 \
-          --quiet
         # 웹 서비스 계정만 이 백엔드를 호출할 수 있게 한다(이미 있으면 그대로 둔다)
         gcloud run services add-iam-policy-binding ${_SERVICE} \
           --region ${_REGION} \

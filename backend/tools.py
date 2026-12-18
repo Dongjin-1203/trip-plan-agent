@@ -1,5 +1,4 @@
 import requests
-from langsmith import traceable
 
 from config import get_setting, missing_setting_message  # config를 불러오면 .env도 함께 로드된다
 from langchain_core.tools import tool
@@ -16,7 +15,6 @@ class PlaceAuthError(PlaceSearchError):
     """API 키 설정 문제. 결과 없음과 구분하며 재호출해도 소용없다."""
 
 
-@traceable(name="kakao_keyword_search", run_type="tool")
 def _kakao_keyword(query: str, size: int, **extra) -> list[dict]:
     key = get_setting("KAKAO_REST_API_KEY")
     if not key:

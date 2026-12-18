@@ -6,7 +6,6 @@ from urllib.parse import urlencode
 
 import requests
 from langchain_core.tools import tool
-from langsmith import traceable
 
 from weather import now_kst, resolve_future
 
@@ -86,7 +85,6 @@ def _normalize(raw: dict, check_in: str, check_out: str, adults: int, children: 
     }
 
 
-@traceable(name="search_stays", run_type="tool")
 def search_stays(keyword: str, check_in: str, check_out: str, adults: int = 2, children: int = 0, domestic: bool = True) -> dict:
     """검증 후 searchStays를 호출한다. 반환: {"stays": [...], "source", "queried_at", "params"}"""
     keyword = (keyword or "").strip()

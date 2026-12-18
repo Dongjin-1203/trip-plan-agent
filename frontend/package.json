@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "mock": "node mock/server.mjs"
+    "mock": "node mock/server.mjs",
+    "test": "node --test lib/*.test.ts"
   },
   "dependencies": {
     "leaflet": "1.9.4",

@@ -4,7 +4,6 @@ import calendar
 import re
 
 import requests
-from langsmith import traceable
 
 from tools import PlaceAuthError, PlaceSearchError, geocode
 
@@ -92,7 +91,6 @@ def _result(status: str, region: str, **extra) -> dict:
     return {"status": status, "region": region, "source": SOURCE, "queried_at": now_kst().isoformat(timespec="seconds"), **extra}
 
 
-@traceable(name="open_meteo_forecast", run_type="tool")
 def forecast(region: str, date_text: str) -> dict:
     """날씨 예보 조회. status: ok / need_date / invalid_date / out_of_range / date_mismatch / no_location / error.
     ok일 때만 날씨 값이 들어 있고, 그 외에는 숫자를 만들거나 현재 날씨로 대신 채우지 않는다."""

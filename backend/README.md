@@ -36,7 +36,7 @@ cp .env.example .env                                   # 키를 채운다
 | 이름 | 설명 |
 |---|---|
 | `OPENAI_API_KEY`, `OPENAI_MODEL`, `KAKAO_REST_API_KEY` | 외부 서비스 키 |
-| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | 트레이싱(선택). 키가 있으면 자동으로 켜지고 `LANGSMITH_TRACING=false`로 끔 |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Langfuse 추적(선택). 두 키가 모두 있을 때만 켜지고 `LANGFUSE_TRACING_ENABLED=false`로 끔. 주소 기본값은 SDK 기본(EU)이라 운영은 `https://jp.cloud.langfuse.com`을 넣음. `APP_VERSION`(배포 시 커밋 SHA)이 trace의 release로 남음. 구조와 가리는 값은 `tracing.py` 참고 |
 | `DATABASE_URL` | 운영: `postgresql+psycopg://사용자:비밀번호@/DB?host=/cloudsql/프로젝트:리전:인스턴스` |
 | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `IP_RATE_LIMIT_PER_MINUTE` | 요청 제한 |
 | `IP_RATE_LIMIT_PER_DAY` | 접속 IP별 하루 요청 상한. 기본 40, 한국 시간 자정 초기화. IPv6는 /64 단위, 원본 IP를 확인할 수 없는 요청은 미확인 묶음 하나로 합쳐 셈. `0`이면 모두 막음 |

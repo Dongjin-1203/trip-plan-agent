@@ -9,6 +9,7 @@ import {
   listSessions,
   streamChat,
 } from "@/lib/api";
+import { runTurn } from "@/lib/turn";
 import type { AssistantMessage, FoodRequest, Message, SessionSummary } from "@/lib/types";
 import FoodForm from "./FoodForm";
 import MessageView, { Markdown } from "./MessageView";
@@ -115,83 +116,85 @@ export default function Chat() {
     setLive({ text: "", label: "답변을 준비하고 있어요…", lines: [] });
 
     let sid = activeId;
-    let started = false; // SSE가 시작되기 전에 거절되면 서버의 대화는 그대로다
-    let ended: "final" | "error" | null = null;
-    try {
-      for await (const ev of streamChat({
+    await runTurn(
+      streamChat({
         session_id: sid,
         message,
         food_request: opts.food ?? null,
         retry: !!opts.retry,
         regenerate: !!opts.regenerate,
-      })) {
-        started = true;
-        if (ev.type === "session") {
-          sid = ev.id;
-          setActiveId(ev.id);
-          remember(ev.id);
-        } else if (ev.type === "status") {
-          setLive((l) =>
-            l ? { ...l, label: ev.label || l.label, lines: ev.line ? [...l.lines, ev.line] : l.lines } : l,
-          );
-        } else if (ev.type === "token") {
-          setLive((l) => (l ? { ...l, text: l.text + ev.text } : l));
-        } else if (ev.type === "final") {
-          ended = "final";
-          setMessages((m) => [...m, ev.message]); // 임시 토큰 표시를 저장된 최종본으로 교체
-        } else if (ev.type === "error") {
-          ended = "error";
-          let reloaded = false;
-          if (sid) {
-            try {
-              setMessages((await getSession(sid)).messages);
-              reloaded = true;
-            } catch {
-              /* 아래 대체 표시 */
+      }),
+      {
+        onEvent: async (ev) => {
+          if (ev.type === "session") {
+            sid = ev.id;
+            setActiveId(ev.id);
+            remember(ev.id);
+          } else if (ev.type === "status") {
+            setLive((l) =>
+              l ? { ...l, label: ev.label || l.label, lines: ev.line ? [...l.lines, ev.line] : l.lines } : l,
+            );
+          } else if (ev.type === "token") {
+            setLive((l) => (l ? { ...l, text: l.text + ev.text } : l));
+          } else if (ev.type === "final") {
+            setMessages((m) => [...m, ev.message]); // 임시 토큰 표시를 저장된 최종본으로 교체
+          } else if (ev.type === "error") {
+            let reloaded = false;
+            if (sid) {
+              try {
+                setMessages((await getSession(sid)).messages);
+                reloaded = true;
+              } catch {
+                /* 아래 대체 표시 */
+              }
+            }
+            if (!reloaded) {
+              const failed: AssistantMessage = {
+                role: "assistant",
+                content: ev.message,
+                question: message,
+                offer: false,
+                draft: null,
+                food: null,
+                error: true,
+              };
+              setMessages([...base, { role: "user", content: message, error: true }, failed]);
             }
           }
-          if (!reloaded) {
-            const failed: AssistantMessage = {
-              role: "assistant",
-              content: ev.message,
-              question: message,
-              offer: false,
-              draft: null,
-              food: null,
-              error: true,
-            };
-            setMessages([...base, { role: "user", content: message, error: true }, failed]);
+        },
+        // final·error 전에 실패했을 때만 불린다. 끝난 턴의 연결 종료·읽기 오류는 다음 질문의 화면을 건드리지 않는다(lib/turn.ts).
+        onFail: async (e, started) => {
+          const err = e ?? new ApiError(0, "연결이 끊겨 이번 답변이 저장되지 않았어요. 다시 보내 주세요.");
+          // 서버에 저장되지 않은 턴은 화면에서도 되돌린다. 다시 생성은 서버가 이전 답변을 지웠을 수 있어 서버 상태를 다시 읽는다.
+          let restored = false;
+          if (opts.regenerate && sid) {
+            try {
+              setMessages((await getSession(sid)).messages);
+              restored = true;
+            } catch {
+              /* 아래에서 화면 기준으로 되돌린다 */
+            }
           }
-        }
-      }
-      if (!ended) throw new ApiError(0, "연결이 끊겨 이번 답변이 저장되지 않았어요. 다시 보내 주세요.");
-    } catch (e) {
-      // 서버에 저장되지 않은 턴은 화면에서도 되돌린다. 다시 생성은 서버가 이전 답변을 지웠을 수 있어 서버 상태를 다시 읽는다.
-      let restored = false;
-      if (opts.regenerate && sid) {
-        try {
-          setMessages((await getSession(sid)).messages);
-          restored = true;
-        } catch {
-          /* 아래에서 화면 기준으로 되돌린다 */
-        }
-      }
-      if (!restored) setMessages(started ? base : messages);
-      if (!opts.retry && !activeId && sid) {
-        setActiveId(null);
-        remember(null);
-      }
-      setNotice(e instanceof ApiError ? e.message : "알 수 없는 오류가 발생했어요.");
-      if (e instanceof ApiError && e.status === 404) {
-        setActiveId(null);
-        remember(null);
-        setMessages([]);
-      }
-    } finally {
-      setLive(null);
-      setBusy(false);
-      refreshSessions();
-    }
+          if (!restored) setMessages(started ? base : messages);
+          if (!opts.retry && !activeId && sid) {
+            setActiveId(null);
+            remember(null);
+          }
+          setNotice(err instanceof ApiError ? err.message : "알 수 없는 오류가 발생했어요.");
+          if (err instanceof ApiError && err.status === 404) {
+            setActiveId(null);
+            remember(null);
+            setMessages([]);
+          }
+        },
+        // 서버는 final 뒤 실행 기록을 보내느라 응답을 최대 2초 늦게 닫는다. 화면의 턴은 final·error에서 끝낸다.
+        release: () => {
+          setLive(null);
+          setBusy(false);
+        },
+      },
+    );
+    refreshSessions();
   }
 
   function submitInput() {

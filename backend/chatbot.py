@@ -5,7 +5,6 @@ import openai
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
-from langsmith import traceable
 
 from config import AUTH_ERROR_ANSWER, MAX_HISTORY_MESSAGES, MAX_MODEL_CALLS, MAX_TOOL_CALLS, PLAN_MODEL_CALLS, PLAN_TOOL_CALLS, SYSTEM_PROMPT, get_api_key, get_model_name, missing_setting_message
 from meals import food_text, plan_food
@@ -13,6 +12,7 @@ from plan import FOOD_OFFER_TEXT, OFFER_TEXT, draft_from_facts, merge_lookup, of
 from run_trace import build_trace
 from stays import StaySearchError, find_stays
 import place_info
+import tracing
 import trip_plan
 from trip_plan import confirm_trip_plan, save_trip_info
 from tools import PlaceAuthError, PlaceSearchError, get_weather, search_places
@@ -84,8 +84,13 @@ def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = No
         tool = TOOLS.get(call["name"])
         if tool is None:
             raise PlaceSearchError("알 수 없는 도구입니다.")
-        with place_info.use_budget(budget):
+        # 장소 정보 조회는 웹 검색 모델 호출이라 generation으로 남긴다(원문·토큰·비용은 place_info가 채운다).
+        web = call["name"] == "get_places_info"
+        with tracing.span(call["name"], as_type="generation" if web else "tool", input=_tool_input(call["name"], args),
+                          model=place_info._model() if web else None) as obs, place_info.use_budget(budget):
             result = tool.invoke(args)
+            if not web:
+                obs.update(output=_tool_output(result))
         if call["name"] == "find_stays":  # 숙소 서브에이전트: 조회한 숙소와 출처·조회 시각을 기록에 남긴다.
             log.update(source=result["source"], queried_at=result["queried_at"], count=len(result["stays"]), stays=result["stays"])
             shown = [{k: v for k, v in st.items() if k != "image"} for st in result["stays"]]
@@ -128,6 +133,73 @@ def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = No
         log["status"] = "error"
         content = "도구 오류: 장소 검색 중 오류가 발생했습니다."
     return ToolMessage(content=content, tool_call_id=call["id"]), log
+
+
+# 도구 observation에 남기는 인자. 도구마다 허용 필드만 남긴다(모델이 다른 필드나 헤더 같은 값을 섞어 보내도 빠진다).
+TOOL_INPUT_FIELDS = {
+    "search_places": ("region", "category"),
+    "get_weather": ("region", "date"),
+    "find_stays": ("keyword", "check_in", "check_out", "adults", "children", "domestic"),
+    "get_places_info": ("places", "kind", "dates"),  # places는 장소명만(주소는 빼고)
+    "save_trip_info": ("destination", "start_date", "nights", "adults", "children", "need_stay", "budget", "style"),
+    "confirm_trip_plan": (),
+    "draft_travel_plan": (),
+}
+FOOD_INPUT_FIELDS = ("start_date", "days", "departure", "return_time")
+
+
+def _scalar(v):
+    """숫자·참거짓과 짧은 문자열만 남긴다."""
+    if isinstance(v, (bool, int, float)) or v is None:
+        return v
+    if isinstance(v, str):
+        return v[:80]
+    return None
+
+
+def _tool_input(name: str, args) -> dict:
+    """도구 observation의 입력. 조건(지역, 종류, 날짜, 인원)과 장소명만 남긴다. 모르는 도구는 아무것도 남기지 않는다."""
+    if not isinstance(args, dict):
+        return {}
+    out = {}
+    for k in TOOL_INPUT_FIELDS.get(name, ()):
+        if k not in args:
+            continue
+        v = args[k]
+        if k == "places":
+            v = [{"name": _scalar(p.get("name"))} for p in v if isinstance(p, dict)][:20] if isinstance(v, list) else []
+        elif k == "dates":
+            v = [_scalar(d) for d in v][:10] if isinstance(v, list) else []
+        else:
+            v = _scalar(v)
+        out[k] = v
+    return out
+
+
+WEATHER_KEYS = ("status", "region", "date", "weekday", "temp_max", "temp_min", "precip_prob", "source")
+
+
+def _tool_output(result) -> dict:
+    """도구 observation의 출력. 장소명, 건수, 상태, 날씨 숫자만 남긴다(주소·연락처·링크는 넣지 않는다)."""
+    if isinstance(result, list):  # 장소 검색
+        return {"count": len(result), "names": [r.get("name") for r in result if isinstance(r, dict)]}
+    if isinstance(result, dict) and isinstance(result.get("stays"), list):  # 숙소
+        return {"count": len(result["stays"]), "names": [st.get("name") for st in result["stays"]], "source": result.get("source")}
+    if isinstance(result, dict) and "status" in result:  # 날씨
+        return {k: result.get(k) for k in WEATHER_KEYS if k in result}
+    return {"type": type(result).__name__}
+
+
+def _traced_food(food_request: dict, region: str, places: list[dict]):
+    """맛집 추천(코드가 끼니를 계산하고 반경 검색)을 도구 observation 하나로 기록한다. 끼니별 검색은 따로 기록하지 않는다."""
+    obs = tracing.start("plan_food", as_type="tool", input={k: _scalar(food_request.get(k)) for k in FOOD_INPUT_FIELDS})
+    try:
+        food = yield from plan_food(food_request, region, places)
+    except BaseException as e:
+        obs.end(error=e)
+        raise
+    obs.end(output={"total_meals": food["total_meals"], "names": [p.get("name") for p in food["picked"]], "failed": food["failed"]})
+    return food
 
 
 def _limits(facts: dict) -> tuple[int, int]:
@@ -281,33 +353,37 @@ def _stream_model(runner, messages, show: bool = True):
     return full
 
 
-def _trace_inputs(inputs: dict) -> dict:
-    """LangSmith 루트 실행의 입력. 누적 조회 사실(facts)은 크고 중복이라 요약만 남긴다.
-    (모델 호출 실행에는 프롬프트 전체가 기록된다.)"""
-    return {
-        "question": inputs.get("question"),
-        "history_messages": len(inputs.get("history") or []),
-        "offer_pending": inputs.get("offer_pending"),
-        "food_request": inputs.get("food_request"),
-    }
-
-
-def _trace_output(events: list[dict]) -> dict:
-    """스트리밍 이벤트 목록을 한 줄 결과로 줄인다. 진행 상황·토큰 조각 이벤트는 버리고 최종 결과만 남긴다."""
-    final = next((e for e in reversed(events) if e.get("type") == "final"), None)
+def _trace_output(final: dict | None) -> dict:
+    """루트 observation의 출력. 답변 원문은 넣지 않고 종료 이유, 호출 수, 단계별 도구·상태·건수, 답변 글자 수만 남긴다."""
     if final is None:
-        return {"answer": None}
+        return {"answer_chars": None}
     t = final["trace"]
     return {
-        "answer": final["answer"], "end": t["end"], "tool_calls": t["tool_calls"], "model_calls": t["model_calls"],
+        "answer_chars": len(final["answer"] or ""), "end": t["end"], "tool_calls": t["tool_calls"], "model_calls": t["model_calls"],
         "grounded": t["grounded"], "offer": final.get("offer"),
+        "steps": [{"tool": st.get("tool"), "status": st.get("status"), "count": st.get("count")} for st in t.get("steps") or []],
     }
 
 
-# 한 번의 질문 처리(모델 호출·도구 호출)를 LangSmith에서 하나의 트레이스로 묶는다.
-# 호출하는 쪽이 langsmith_extra={"metadata": {"thread_id": 세션ID}, "tags": [...]}를 넘기면 대화(스레드)로 이어 볼 수 있다.
-@traceable(name="travel_chat_turn", run_type="chain", process_inputs=_trace_inputs, reduce_fn=_trace_output)
-def ask_events(question: str, history: list[dict] | None = None, facts: dict | None = None, offer_pending=False, food_request: dict | None = None):
+def ask_events(question: str, history: list[dict] | None = None, facts: dict | None = None, offer_pending=False,
+               food_request: dict | None = None, trace: dict | None = None):
+    """질문 하나를 처리하며 이벤트를 차례로 내보낸다(_ask_events). 처리 전체(모델 호출·도구 호출)를 Langfuse trace 하나로 묶는다.
+    trace: {"session_id": 대화 ID, "tags": [...]}. 같은 session_id의 질문은 Langfuse에서 한 대화로 이어 볼 수 있다.
+    루트 입력에는 질문과 조건만 넣는다. 누적 조회 사실(facts)과 대화 기록, 프롬프트 전문은 넣지 않는다."""
+    trace = trace or {}
+    return tracing.traced_turn(
+        _ask_events(question, history, facts, offer_pending, food_request),
+        name="travel_chat_turn",
+        input={"question": question, "history_messages": len(history or []), "offer_pending": offer_pending,
+               "food_request": {k: _scalar(food_request.get(k)) for k in FOOD_INPUT_FIELDS} if isinstance(food_request, dict) else None},
+        session_id=trace.get("session_id"),
+        tags=trace.get("tags"),
+        metadata={"model": get_model_name(), "web_search_model": place_info._model()},
+        summarize=_trace_output,
+    )
+
+
+def _ask_events(question: str, history: list[dict] | None = None, facts: dict | None = None, offer_pending=False, food_request: dict | None = None):
     """에이전트를 실행하며 이벤트를 차례로 내보낸다.
     facts: 지금까지 조회한 장소·날씨 사실(None이면 초안 제안 흐름을 쓰지 않는다). offer_pending: 직전에 초안 작성을 물었는지.
     final 이벤트에는 갱신된 facts와, 이번에 초안 작성을 물었는지(offer)가 들어 있다.
@@ -346,7 +422,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
         messages.append(HumanMessage(m["content"]) if m["role"] == "user" else AIMessage(m["content"]))
     messages.append(HumanMessage(question))
 
-    llm = ChatOpenAI(model=get_model_name(), api_key=api_key, timeout=60, max_retries=1)
+    llm = ChatOpenAI(model=get_model_name(), api_key=api_key, timeout=60, max_retries=1, callbacks=tracing.langchain_callbacks())
     # 초안 도구는 제안이 대기 중일 때만 모델에게 보여준다.
     tools = list(TOOLS.values()) + ([DRAFT_TOOL] if kind == "draft" and facts else [])
     if track:  # 계획 수립 도구는 대화 상태를 가진 호출자(웹 화면)만 쓴다.
@@ -367,7 +443,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
             yield {"type": "status", "label": "🍽️ 끼니를 계산하는 중...", "line": f"{food_request['days']}일 · 출발 {food_request['departure']} · 귀가 {food_request['return_time']}"}
             region = (facts.get("places") or {}).get("region", "")
             try:
-                food = yield from plan_food(food_request, region, facts["draft_places"])
+                food = yield from _traced_food(food_request, region, facts["draft_places"])
             except PlaceAuthError:
                 log = {"tool": FOOD_LOG_TOOL, "args": dict(food_request), "status": "auth_error", "count": 0, "places": []}
                 yield {"type": "token", "text": AUTH_ERROR_ANSWER}
@@ -516,11 +592,11 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
 
 def ask(question: str, history: list[dict] | None = None, session_id: str | None = None) -> tuple[str, dict]:
     """스트리밍이 필요 없는 호출(CLI·테스트)용. 반환: (답변 텍스트, 실행 기록 trace).
-    session_id를 주면 LangSmith에서 같은 대화(thread)로 묶인다."""
-    extra = {"metadata": {"thread_id": session_id, "app": "travel-chatbot"}, "tags": ["cli"]} if session_id else None
+    session_id를 주면 Langfuse에서 같은 대화(session)로 묶인다."""
+    trace = {"session_id": session_id, "tags": ["cli"]} if session_id else None
     final = None
-    # 제너레이터를 끝까지 소비한다. 중간에 반환하면 닫히면서(GeneratorExit) LangSmith 트레이스가 오류로 기록된다.
-    for event in ask_events(question, history, langsmith_extra=extra):
+    # 제너레이터를 끝까지 소비한다. 중간에 멈추면 닫히면서 trace가 중단(cancelled)으로 기록된다.
+    for event in ask_events(question, history, trace=trace):
         if event["type"] == "final":
             final = event
     if final is None:

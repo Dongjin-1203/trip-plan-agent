@@ -51,5 +51,7 @@ jobs:
           node-version: "22" # frontend/Dockerfile과 같은 버전
       - name: Install dependencies
         run: npm ci
+      - name: Unit tests (node --test)
+        run: npm test
       - name: Build (includes type check)
         run: npm run build

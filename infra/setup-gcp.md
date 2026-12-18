@@ -9,7 +9,7 @@ GitHub 저장소 `Dongjin-1203/trip-plan-agent`에 push하면 Cloud Build가 자
 | 웹 | Cloud Run `travel-web` — 공개 |
 | 백엔드 | Cloud Run `travel-api` — **비공개**(웹 서비스 계정만 호출 가능) |
 | DB | Cloud SQL PostgreSQL 16 `travel-db` (`db-f1-micro`) |
-| 비밀 값 | Secret Manager (`OPENAI_API_KEY`, `KAKAO_REST_API_KEY`, `LANGSMITH_API_KEY`, `DATABASE_URL`) |
+| 비밀 값 | Secret Manager (`OPENAI_API_KEY`, `KAKAO_REST_API_KEY`, `DATABASE_URL`, 선택: `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`) |
 
 ```
 브라우저 → travel-web(공개) ──ID 토큰──▶ travel-api(비공개) → Cloud SQL / OpenAI / 카카오 / Open-Meteo
@@ -38,7 +38,7 @@ Git Bash(또는 Cloud Shell)에서 저장소 루트로 이동해 실행합니다
 bash infra/setup-gcp.sh
 ```
 - API 활성화, 이미지 저장소, 서비스 계정 3개, Cloud SQL, 시크릿을 만듭니다. **여러 번 실행해도 안전**합니다.
-- 중간에 **OpenAI·카카오·LangSmith 키를 물어봅니다.** 터미널에 직접 붙여넣으세요(화면에 표시되지 않고 어디에도 기록되지 않습니다). LangSmith는 없으면 Enter.
+- 중간에 **OpenAI·카카오·Langfuse 키를 물어봅니다.** 터미널에 직접 붙여넣으세요(화면에 표시되지 않고 어디에도 기록되지 않습니다). Langfuse는 없으면 Enter(아래 [Langfuse 추적 켜기](#langfuse-추적-켜기-선택)).
 - Cloud SQL 생성에 5~10분 걸립니다.
 - DB 비밀번호는 스크립트가 무작위로 만들어 Secret Manager에만 저장하고 화면에 출력하지 않습니다.
 
@@ -76,6 +76,41 @@ curl -s -o /dev/null -w "%{http_code}\n" "$(gcloud run services describe travel-
 - 시크릿 창(다른 쿠키)에서 열었을 때 **이전 대화가 보이지 않아야** 합니다.
 - 한도를 넘기면(분당 8회) "요청이 너무 많아요" 안내가 나옵니다.
 
+## Langfuse 추적 켜기 (선택)
+질문 하나마다 실행 과정(모델 호출·도구 호출), 토큰과 비용, 코드 버전(커밋 SHA)과 모델 이름이 Langfuse(일본 리전)에 남습니다. 키나 주소(`LANGFUSE_BASE_URL`)가 없으면 추적 없이 정상 동작하고, 배포도 실패하지 않습니다.
+
+**Langfuse에 저장되는 것과 아닌 것**
+- 저장: 사용자 질문 원문, 장소명, 조건(지역·종류·날짜·인원), 상태 이름, 숫자(토큰·비용·시간·횟수, 답변 글자 수), 출처 URL, **장소 정보 웹 검색 모델의 응답 원문**(검색 조건으로 넘긴 주소는 빼고).
+- 저장하지 않음: 챗봇 답변 원문(글자 수만), 프롬프트 전문, 대화 기록, 주소·연락처, 도구의 허용 밖 인자, 키, 헤더, 접속 IP, 사용자 ID(client id), 오류 원문(예외 종류 이름만), 첨부 데이터(미디어 업로드는 끔).
+- 보내기 전에 문자열에서 가리는 것: 키·토큰 형식(sk-·pk-, Bearer·Basic, JWT, `key=값`, 영문 대·소문자와 숫자가 섞인 32자 이상 문자열), DB 접속 주소, 이메일, IPv4·IPv6(축약 포함), 국내 전화번호, 도로명·지번 주소의 번지.
+- 한계: 형식으로 알아볼 수 없는 개인 정보(이름, 형식 없는 비밀번호, 번지가 없는 주소 등)를 사용자가 질문에 쓰거나 웹 검색 원문에 들어 있으면 그대로 남을 수 있습니다. 보존 기간과 화면 안내는 US-12에서 정합니다.
+
+**오너가 직접 할 일**
+1. https://jp.cloud.langfuse.com 에서 가입하고 조직과 프로젝트(예: `travel-chatbot`)를 만듭니다. 요금제는 Hobby(무료, 월 5만 유닛, trace·observation·score 각 1유닛).
+2. 프로젝트 **Settings → API Keys → Create new API keys**에서 공개 키(`pk-lf-...`)와 비밀 키(`sk-lf-...`)를 받습니다. 비밀 키는 그 화면에서만 보입니다. 채팅이나 파일에 붙여넣지 않습니다.
+3. `bash infra/setup-gcp.sh`를 다시 실행해 두 키를 입력합니다. 이미 있는 값과 자원은 건너뛰고, 두 시크릿에만 `travel-api-sa`의 읽기 권한(`roles/secretmanager.secretAccessor`)과 빌드 계정의 조회 권한(`roles/secretmanager.viewer`, 값은 못 읽음)을 **시크릿 단위로** 줍니다. 배포 단계는 조건 없는 시크릿 단위 바인딩만 인정하므로, 프로젝트 단위나 조건 붙은 바인딩만 있으면 추적이 꺼진 채 배포됩니다.
+   - 예전 설정 스크립트는 빌드 계정에 프로젝트 전체의 `roles/secretmanager.viewer`를 줬습니다. 이제 필요 없으니 지웁니다:
+     `gcloud projects remove-iam-policy-binding trip-plan-agent --member serviceAccount:<빌드 계정 이메일> --role roles/secretmanager.viewer --condition=None`
+4. 백엔드를 다시 배포합니다(Cloud Build 트리거 `backend` 다시 실행, 또는 `backend/**` 변경을 main에 머지). 키는 배포할 때 연결됩니다.
+
+**확인**
+- 빌드 로그 deploy 단계에 `Langfuse: 추적을 켜고 배포합니다(https://jp.cloud.langfuse.com).`가 있어야 합니다. 없으면 바로 위 줄에 이유(값 없음, 권한 없음)가 있습니다. `추적을 켠 배포가 실패해 추적 없이 다시 배포합니다`가 보이면 추적을 켠 `gcloud run deploy`가 어떤 이유로든 실패한 것입니다(서비스는 추적 없이 배포됨). 이 줄만으로 원인을 알 수 없으니 바로 위 deploy 오류를 확인합니다. 런타임 서비스 계정의 시크릿 접근 권한 거부가 흔한 원인이지만, 이미지·설정·할당량 같은 다른 오류에서도 같은 줄이 나옵니다.
+- 키 시크릿은 배포 때 확인한 **버전 번호로 고정**해 연결합니다. 키를 바꾸면(새 버전 추가) 다시 배포해야 반영됩니다.
+- 서비스에 연결된 환경변수 **이름만** 봅니다(값은 출력하지 않음):
+  ```bash
+  gcloud run services describe travel-api --region asia-northeast3 --project trip-plan-agent \
+    --format='value(spec.template.spec.containers[0].env[].name)'
+  ```
+  `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `APP_VERSION`이 보이면 됩니다.
+- 웹에서 질문 하나(예: "경주 관광지 알려줘")를 보낸 뒤 Langfuse **Tracing**에 `travel_chat_turn` trace가 생기는지, 그 아래 모델 호출(generation)과 도구(tool)가 있는지, Release가 배포한 커밋 SHA인지, 토큰과 비용이 있는지, **Sessions**에 대화별로 묶이는지 봅니다.
+- 사용량은 Langfuse **Settings → Billing/Usage**에서 봅니다. 질문 하나가 쓰는 유닛은 일반 대화 3, 장소 조회 5~6, 여행 계획 작성 9~12, 도구·모델 호출 한도까지 가는 최악의 계획 작성 20입니다(측정 조건과 표는 `backend/tests/test_trace_units.py`, `pytest tests/test_trace_units.py -s`). 하루 200회 중 2박 계획 작성이 56%를 넘으면 월 5만 유닛(Hobby 무료 한도)을 넘으니 사용량 화면을 월 중간에 한 번 봅니다.
+
+**끄기와 되돌리기**
+- 바로 끄기(코드·키 그대로, 새 리비전만 만듦): `gcloud run services update travel-api --region asia-northeast3 --project trip-plan-agent --update-env-vars LANGFUSE_TRACING_ENABLED=false`. 다음 배포에서 원래대로 켜지므로, 계속 끄려면 `infra/cloudbuild.backend.yaml`의 `_LANGFUSE_TRACING`을 `off`로 바꿔 머지합니다.
+- 시크릿 버전을 먼저 비활성화하지 않습니다. 실행 중인 리비전이 그 버전 번호를 참조하므로 새 인스턴스가 뜰 때 실패합니다. 추적을 끈 배포가 끝난 뒤에 정리합니다.
+- 코드까지 되돌리려면 직전 리비전으로 트래픽을 돌리거나(`gcloud run services update-traffic travel-api --region asia-northeast3 --project trip-plan-agent --to-revisions <직전 리비전>=100`) 이 변경을 되돌리는 PR을 머지합니다.
+- 예전 `LANGSMITH_API_KEY` 시크릿은 더는 배포에 연결하지 않습니다. 지울지는 오너가 정합니다.
+
 ## 문제가 생겼을 때
 | 증상 | 확인 |
 |---|---|
@@ -84,7 +119,7 @@ curl -s -o /dev/null -w "%{http_code}\n" "$(gcloud run services describe travel-
 | DB 오류 | `DATABASE_URL` 시크릿 값 존재 여부, 서비스 계정의 `roles/cloudsql.client` |
 | 웹이 "백엔드에 연결할 수 없음" | 백엔드 `roles/run.invoker`에 `travel-web-sa`가 있는지: `gcloud run services get-iam-policy travel-api --region asia-northeast3` |
 | 키 오류 | Secret Manager에 해당 시크릿의 **버전**이 있는지 (값을 바꾸면 새 버전을 추가하고 재배포) |
-| LangSmith에 트레이스가 없음 | `LANGSMITH_API_KEY` 시크릿에 값이 있었는지(없으면 트레이싱이 꺼진 채 배포됨) |
+| Langfuse에 trace가 없음 | 빌드 로그의 `Langfuse:` 줄(키·권한이 없으면 추적 없이 배포됨). [Langfuse 추적 켜기](#langfuse-추적-켜기-선택)의 확인 단계 |
 
 ## 예산 알림 설정과 확인
 **월 30,000원**, 프로젝트 **`trip-plan-agent` 하나**, **실제 비용** 기준 50%와 90%에서 **오너**에게 이메일을 보냅니다. 오너 결정대로 2026-12-17에 만들었고 조회로 확인했습니다. 매달 확인은 "월 1회 비용 점검" 3번에서 합니다.

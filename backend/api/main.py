@@ -1,4 +1,5 @@
 """FastAPI 앱. 챗봇 로직(chatbot.ask_events)을 HTTP API로 감싸고, 대화는 DB에 사용자별로 저장한다. 계약: docs/API.md"""
+import asyncio
 import json
 import logging
 import re
@@ -9,10 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.background import BackgroundTask
 
 import config
 import place_info
+import tracing
 from api import infocache, ratelimit, settings, store
 from api.db import SessionLocal, init_db
 from api.schemas import ChatRequest
@@ -39,7 +40,10 @@ async def lifespan(app: FastAPI):
     except Exception:  # 인스턴스가 동시에 시작해 테이블 생성이 겹쳐도 서버는 뜨게 한다
         logger.exception("init_db failed")
     place_info.set_cache(infocache.get, infocache.put)
+    # 추적 클라이언트는 별도 스레드에서 만든다(요청 처리에서 기다리지 않는다). 시작을 오래 막지 않도록 기다림에는 상한을 둔다.
+    await asyncio.to_thread(tracing.warm_up)
     yield
+    await asyncio.to_thread(tracing.shutdown)  # 남은 전송은 SHUTDOWN_WAIT_SECONDS까지만 기다린다
 
 
 app = FastAPI(title="Travel Chatbot API", version="1.0", lifespan=lifespan)
@@ -148,17 +152,10 @@ def _sse(event: str, data: dict) -> str:
 
 
 def flush_traces() -> None:
-    """LangSmith는 트레이스를 백그라운드로 보낸다. Cloud Run은 응답이 끝나면 CPU를 줄이므로 응답 직후 전송을 마친다."""
-    if not config.tracing_on():
-        return
-    try:
-        from langchain_core.tracers.langchain import wait_for_all_tracers
-        from langsmith.run_trees import get_cached_client
-
-        wait_for_all_tracers()
-        get_cached_client().flush()
-    except Exception:
-        logger.warning("langsmith flush failed")
+    """이번 질문의 trace를 보낸다. 마지막 SSE 이벤트(final·error)를 보낸 뒤, 응답을 닫기 전에 부른다.
+    요청 기반 결제의 Cloud Run은 요청을 처리하는 동안에만 CPU를 준다. 응답이 끝난 뒤의 백그라운드 작업은 CPU가 보장되지 않아
+    응답을 닫기 전에 보낸다. 사용자는 답을 이미 받았고(화면은 final 이벤트에서 끝난다) 기다림은 FLUSH_WAIT_SECONDS를 넘지 않는다."""
+    tracing.flush()
 
 
 def _chat_stream(session_id: str, client_id: str, question: str, food_request: dict | None, retry: bool, regenerate: bool = False):
@@ -177,15 +174,13 @@ def _chat_stream(session_id: str, client_id: str, question: str, food_request: d
         last_ai = next((m for m in reversed(messages) if m["role"] == "assistant" and not m.get("error")), None)
         facts = (last_ai or {}).get("facts", {})
         offer_pending = last_ai.get("offer") if last_ai and messages[-1] is last_ai else False
-        extra = {
-            "metadata": {"thread_id": session.id, "app": "travel-chatbot"},
-            "tags": ["web", "food_form" if food_request else "chat"],
-        }
+        # 추적에는 대화 ID만 넘긴다. 사용자 격리용 client id와 IP는 넘기지 않는다.
+        trace = {"session_id": session.id, "tags": ["web", "food_form" if food_request else "chat"]}
 
         result: dict = {}
         error = None
         try:
-            for ev in ask_events(question, history, facts, offer_pending, food_request, langsmith_extra=extra):
+            for ev in ask_events(question, history, facts, offer_pending, food_request, trace=trace):
                 if ev["type"] == "status":
                     yield _sse("status", {"label": ev["label"], "line": ev["line"]})
                 elif ev["type"] == "token":
@@ -213,6 +208,8 @@ def _chat_stream(session_id: str, client_id: str, question: str, food_request: d
                 {"role": "assistant", "content": error, "question": question, "error": True},
             ])
             yield _sse("error", {"message": error, "retryable": True})
+        db.close()
+        flush_traces()
     finally:
         db.close()
 
@@ -235,6 +232,9 @@ def _limit_response(check) -> JSONResponse | None:
 
 @app.post("/api/chat")
 def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client_id)):
+    # 추적에 넘기지 않는 값이지만, 질문 글 등에 섞여 나가지 않도록 가리기 목록에 올린다(추적이 꺼져 있으면 하지 않는다).
+    for value in (client_id, client_ip(request), daily_ip(request)):
+        tracing.register_sensitive(value)
     with SessionLocal() as db:
         if blocked := _limit_response(lambda: ratelimit.check(db, client_id, client_ip(request))):
             return blocked
@@ -258,5 +258,4 @@ def chat(req: ChatRequest, request: Request, client_id: str = Depends(get_client
         _chat_stream(session_id, client_id, req.message, food_request, req.retry, req.regenerate),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        background=BackgroundTask(flush_traces),
     )

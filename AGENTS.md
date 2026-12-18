@@ -38,7 +38,8 @@ cp .env.example .env.local     # BACKEND_URL=http://localhost:8000
 npm install
 npm run dev                    # http://localhost:3000
 npm run mock                   # 백엔드 대신 docs/API.md를 따르는 목 서버 (mock/server.mjs)
-npm run build                  # 타입 검사 포함. 별도 lint/test 스크립트는 없다
+npm run build                  # 타입 검사 포함. 별도 lint 스크립트는 없다
+npm test                       # 화면 로직 단위 테스트(node --test, lib/*.test.ts)
 ```
 목 서버 키워드: `날씨`(초안 제안), `네, 작성해`(초안), `오류`(실패 → 다시 시도), `429`(요청 제한).
 

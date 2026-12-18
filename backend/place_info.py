@@ -16,14 +16,14 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from datetime import date, timedelta
 
 from langchain_core.tools import tool
-from langsmith import traceable
 from openai import OpenAI
 from pydantic import BaseModel
 
+import tracing
 from config import get_api_key, get_limit, get_model_name, get_setting
 from weather import now_kst, resolve_future, weekday_name
 
@@ -133,6 +133,30 @@ def _prompt(name: str, address: str, kind: str) -> str:
     )
 
 
+# 지금 조회 중인 장소 하나의 추적 기록. 장소마다 작업 스레드에서 새 문맥으로 실행하며 채우고,
+# lookup_places_info가 모아 Langfuse에 한 번에 남긴다(tracing.record_web_search). 추적이 꺼져 있어도 모으기만 한다.
+_trace_place: ContextVar[dict | None] = ContextVar("place_info_trace", default=None)
+
+
+def _note(**values) -> None:
+    entry = _trace_place.get()
+    if entry is not None:
+        entry.update(values)
+
+
+def _usage(resp) -> dict:
+    """응답의 토큰 사용량. 응답에 usage가 없으면 모두 None(0으로 채우면 비용이 0으로 보인다)."""
+    usage = getattr(resp, "usage", None)
+    if usage is None:
+        return {"input_tokens": None, "cached_tokens": None, "output_tokens": None}
+    details = getattr(usage, "input_tokens_details", None)
+    return {
+        "input_tokens": getattr(usage, "input_tokens", 0) or 0,
+        "cached_tokens": getattr(details, "cached_tokens", 0) or 0,
+        "output_tokens": getattr(usage, "output_tokens", 0) or 0,
+    }
+
+
 def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], int, bool]:
     """OpenAI 웹검색으로 한 장소를 조회한다.
     반환: (모델이 낸 글, 검색이 인용한 출처 [{title,url}], 검색 도구 호출 수, 성공한 검색이 있었는지)."""
@@ -159,6 +183,9 @@ def _web_search(name: str, address: str, kind: str) -> tuple[str, list[dict], in
             for ann in getattr(part, "annotations", None) or []:
                 if getattr(ann, "type", "") == "url_citation":
                     sources.append({"title": (ann.title or "")[:80], "url": ann.url})
+    # 추적: 모델 응답 원문(장소 정보와 출처), 출처 URL, 검색 도구 호출 수, 토큰. 프롬프트와 주소는 남기지 않는다.
+    _note(model=getattr(resp, "model", None), calls=len(calls), searched=searched, text=resp.output_text,
+          sources=[s["url"] for s in sources], **_usage(resp))
     return resp.output_text, sources, len(calls), searched
 
 
@@ -201,6 +228,7 @@ def _not_found() -> dict:
 def _drop(reason: str) -> dict:
     """결과를 쓰지 못한 이유의 이름만 로그에 남기고 빈 결과를 돌려준다."""
     logging.getLogger("travel_api").warning("place info dropped: %s", reason)
+    _note(drop=reason)
     return _not_found()
 
 
@@ -288,6 +316,7 @@ def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
         except Exception:
             hit = None
         if hit:
+            _note(cached=True)
             if hit.get("status") != "found":
                 _drop(CACHED_MISS)
             return {**base, **hit, "cached": True}
@@ -312,7 +341,11 @@ def _one(ref: PlaceRef, kind: str, budget: SearchBudget) -> dict:
     return {**base, **info, "cached": False}
 
 
-@traceable(name="lookup_places_info", run_type="tool")
+def _traced_one(ref: PlaceRef, kind: str, budget: SearchBudget, entry: dict) -> dict:
+    _trace_place.set(entry)
+    return _one(ref, kind, budget)
+
+
 def lookup_places_info(places: list[dict], kind: str = "attraction", dates: list[str] | None = None) -> dict:
     """여러 장소의 운영시간(관광지)·메뉴(식당)를 조회한다. dates를 주면 날짜별 운영 상태도 계산한다."""
     refs = [PlaceRef(**p) if isinstance(p, dict) else p for p in places][:MAX_PLACES]
@@ -325,8 +358,12 @@ def lookup_places_info(places: list[dict], kind: str = "attraction", dates: list
         if d is not None and d not in days:
             days.append(d)
     budget = _budget.get() or SearchBudget()  # 작업 스레드에는 문맥이 이어지지 않아 여기서 꺼내 넘긴다
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(lambda r: _one(r, kind, budget), refs))
+    entries = [{"place": r.name, "address": r.address, "cached": False} for r in refs]  # 장소별 추적 기록(장소명, 검색 횟수, 토큰, 원문, 버린 이유)
+    with ThreadPoolExecutor(max_workers=3) as pool:  # 장소마다 빈 문맥에서 실행해 기록이 섞이지 않게 한다
+        results = list(pool.map(lambda r, e: Context().run(_traced_one, r, kind, budget, e), refs, entries))
+    for entry, r in zip(entries, results):
+        entry["status"] = r["status"]
+    tracing.record_web_search(_model(), entries)
     for r in results:
         if r["status"] == "found" and days:
             r["by_date"] = {f"{d.isoformat()}({weekday_name(d)})": day_state(r, d) for d in days}
