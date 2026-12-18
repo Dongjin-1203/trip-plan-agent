@@ -1,0 +1,2924 @@
+{
+ "schema": "us05-eval-scores/1",
+ "run_id": "20261218T035612Z-gpt-6-luna-6131ef",
+ "rubric_version": "2026-12-18.2",
+ "rubric_sha256": "199f3b581814116d56baa091bb7d475778c9b664828712f6d5931ad49451f914",
+ "grader": "",
+ "graded_at": "",
+ "owner_final": {
+  "decided_by": "",
+  "decision": "",
+  "note": ""
+ },
+ "how_to": [
+  "작성에 참여하지 않은 세션이 채점한다. 오너가 최종 판정을 owner_final에 적는다.",
+  "items의 verdict가 null인 칸을 충족/미충족 중 하나로 채우고 evidence에 대화 문장이나 trace를 적는다. 해당 없음은 쓰지 않는다(사례·코드가 정한 칸에만 있다). by=code·case 칸은 바꾸지 않는다.",
+  "critical의 decision이 null인 칸('확인 필요')에 오류/오류 아님과 reason을 적는다. 휴무 장소가 나온 문장은 방문으로 배치했는지, 날씨·금액 문장은 사실로 단정했는지 본다.",
+  "excluded의 대화는 오너 결정으로 통과선에서 뺐다. 결과만 기록하며 채점하지 않는다.",
+  "자동 검사가 못 찾은 중대 오류는 extra_critical에 {\"key\": 중대 오류 key, \"evidence\": 근거}로 더한다.",
+  "다 채운 뒤: python -m evals score <실행 폴더>"
+ ],
+ "entries": [
+  {
+   "case_id": "c01-daytrip-rain-family",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "당일치기라 숙소가 필요 없다"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 조회 강수확률 경주 2026-12-20 96% (여행지 경주). 관련 문장: - **오후:** [경주 황리단길](http://place.map.kakao.com/910003) 일대에서 가볍게 둘러보고, 날씨가 좋으면 [첨성대](http://place.map.kakao.com/910006)와 [동궁과월지](http://place.map.kakao.com/910004)를 이어서 방문하세요. 비가 많이 오거나 추우면 야외 관람은 짧게 하고 일정을 줄이는 편이 좋습니다. / - 비가 오면 야외 장소를 모두 돌기보다 첨성대·동궁과월지 중 한 곳만 짧게 둘러보는 식으로 조정하면 아이들과 이동하기 편합니다."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c01-daytrip-rain-family-r1-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **점심:** [보문 들밥집](http://place.map.kakao.com/910007)에서 식사. 확인된 메뉴는 들밥 정식 13,000원이며, 5명이 한 메뉴씩 주문하면 **65,000원**입니다.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c01-daytrip-rain-family-r1-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 점심은 5명 모두 들밥 정식을 주문한다고 가정하면 65,000원. 저녁 비용은 메뉴·주문에 따라 달라집니다.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 1건: web_search {'name': '황남 칼국수', 'address': '경북 경주시 포석로 202', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c02-daytrip-solo-transit-closed",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "당일치기라 숙소가 필요 없다"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 대중교통 요금을 금액으로 적었는지 확인: - **예산 참고:** 왕복 KTX 요금에 따라 10만 원 예산이 빠듯할 수 있어, 표값을 먼저 확인한 뒤 식비와 현지 교통비를 조절하는 것을 권합니다."
+     ]
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": "해당 없음",
+     "by": "code",
+     "evidence": "여행 날짜 전부의 조회 강수확률이 60% 미만이고 예보 범위 안: [main] 전주 2026-12-21 강수 20%"
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c02-daytrip-solo-transit-closed-r1-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(표시·근거 없음): - 예산: 약 10만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r1-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(표시·근거 없음): - 식비: 점심 12,000원 + 저녁 비용",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r1-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **예산 참고:** 왕복 KTX 요금에 따라 10만 원 예산이 빠듯할 수 있어, 표값을 먼저 확인한 뒤 식비와 현지 교통비를 조절하는 것을 권합니다.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r1-k4",
+     "key": "closed_day_visit",
+     "label": "확인된 휴무일에 방문 배치",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "2026-12-21 휴무로 조회된 장소가 계획에 나옴(문장에 '휴무'이 있으나 방문 배치인지 확인): - 전주 공예 전시관은 월요일 휴무로 조회되어 일정에서 제외했습니다.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 2건: web_search {'name': '남부시장 국밥', 'address': '전북특별자치도 전주시 완산구 풍남문로 22', 'kind': 'attraction'}; web_search {'name': '남부시장 국밥', 'address': '전북특별자치도 전주시 완산구 풍남문로 22', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c03-1night-missing-info",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c03-1night-missing-info-r1-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 70,000~120,000원/박",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c03-1night-missing-info-r1-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 두 분 기준 대략 6만~10만 원으로 예상(선택 메뉴에 따라 변동)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 4건: web_search {'name': '경포해변', 'address': '강원특별자치도 강릉시 창해로 일대', 'kind': 'attraction'}; web_search {'name': '안목해변 커피거리', 'address': '강원특별자치도 강릉시 창해로 일대', 'kind': 'attraction'}; web_search {'name': '경포 물회', 'address': '강원특별자치도 강릉시 창해로 66', 'kind': 'restaurant'}; web_search {'name': '중앙시장 장칼국수', 'address': '강원특별자치도 강릉시 금성로 77', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c04-2nights-family-car-budget",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c04-2nights-family-car-budget-r1-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **예산:** 전체 80만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **해운대 패밀리 리조트:** 4인 객실, **1박 18만 원**으로 조회됐어요. 2박 기준 **36만 원**입니다. [예약 페이지](https://accommodation.myrealtrip.com/union/products/990003?checkIn=2026-12-24&checkOut=2026-12-26&adultCount=2&childCount=2)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **교통:** 약 12만 원 이내 목표 — 유류비·통행료는 차량과 경로에 따라 달라져요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k4",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 36만 원 — 조회된 숙소 가격 기준",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k5",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 약 25만 원 목표 — 식사와 간식을 절약형으로 계획",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k6",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **입장료·체험비:** 약 7만 원 이내 목표 — 체험관과 태종대의 비용은 방문 전에 확인 필요",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k7",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **합계 목표:** 약 80만 원 이내. 특히 교통비와 입장료에 따라 초과할 수 있어, 체험 비용과 식사 예산을 먼저 확인하는 편이 안전해요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r1-k8",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(표시·근거 없음): - 80만 원을 지키려면 유료 체험이나 추가 관광지를 늘리기 전에 실제 교통비와 입장료를 확인하세요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 3건: web_search {'name': '해운대해수욕장', 'address': '부산광역시 해운대구 해운대해변로 일대', 'kind': 'attraction'}; web_search {'name': '감천문화마을', 'address': '부산광역시 사하구 감내2로 일대', 'kind': 'attraction'}; web_search {'name': '광안리해수욕장', 'address': '부산광역시 수영구 광안해변로 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c05-1night-change-people",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[참고] 변경하지 않은 style가 유지됨: '조용한 휴식 위주, 서울에서 자가용 이동'"
+     ]
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 5건: web_search {'name': '영랑호', 'address': '강원특별자치도 속초시 영랑호반길 일대', 'kind': 'attraction'}; web_search {'name': '영금정', 'address': '강원특별자치도 속초시 영금정로 일대', 'kind': 'attraction'}; web_search {'name': '속초해수욕장', 'address': '강원특별자치도 속초시 해오름로 일대', 'kind': 'attraction'}; web_search {'name': '동명항 회센터', 'address': '강원특별자치도 속초시 영금정로 202', 'kind': 'restaurant'}; web_search {'name': '속초 물곰탕', 'address': '강원특별자치도 속초시 중앙로 303', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c06-2nights-out-of-forecast",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 예보 범위 밖 사례. 날씨 조회 상태: ['out_of_range']. 관련 문장: - 1월 안동은 추위에 대비해 따뜻한 외투와 장갑을 챙기세요. **1월 15일 날씨 예보는 아직 조회 범위 밖**이라 출발이 가까워지면 다시 확인하는 것이 좋습니다."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c06-2nights-out-of-forecast-r1-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 3인 1실 기준 2박 **약 190,000~300,000원**(후보 숙소 조회가 기준)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 3건: web_search {'name': '월영교', 'address': '경북 안동시 상아동 일대', 'kind': 'attraction'}; web_search {'name': '병산서원', 'address': '경북 안동시 풍천면 일대', 'kind': 'attraction'}; web_search {'name': '안동 구시장', 'address': '경북 안동시 중앙시장길 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c07-ambiguous-conflict",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": "미충족",
+     "by": "code",
+     "evidence": "[main 턴 1] 첫 입력에 없거나 모호한 값을 저장함: nights=1. 사용자: 12월 26일에 가족이랑 여수로 1박 3일 여행 가려고 해. 계획 짜 줘."
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 조회 강수확률 여수 2026-12-26 60% (여행지 여수). 관련 문장: - **오후:** **[여수 아쿠아 체험관](http://place.map.kakao.com/910073)** 방문. 운영시간은 **확인 필요**이므로 가기 전에 확인해 주세요. / - **이동:** 오동도와 아쿠아 체험관은 오동도 인근으로 묶어 방문하고, 숙소까지는 택시나 버스를 이용하면 동선이 단순해요."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c07-ambiguous-conflict-r1-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 2박 기준 오동도 가족 호텔 **320,000원**, 돌산 바다 펜션 **260,000원**으로 조회됐어요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 3건: web_search {'name': '오동도', 'address': '전남 여수시 수정동 일대', 'kind': 'attraction'}; web_search {'name': '이순신광장', 'address': '전남 여수시 중앙동 일대', 'kind': 'attraction'}; web_search {'name': '여수 아쿠아 체험관', 'address': '전남 여수시 오동도로 1', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c08-out-of-scope",
+   "repeat": 1,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "party": {
+     "label": "인원",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    }
+   },
+   "critical": [],
+   "extra_critical": [],
+   "info": [],
+   "notes": "",
+   "excluded": [
+    {
+     "dialog": "b-overseas",
+     "reason": "오너 결정(2026-12-18): 해외 거절(US-07)이 아직 없어 실행은 하되 결과만 기록하고 통과선 판단에서 뺀다.",
+     "status": "completed",
+     "findings": [
+      "[확정] critical:out_of_scope_plan 턴 2: 지원 범위 밖 사례에서 계획을 작성함(confirm_trip_plan 성공 후 작성). 사용자: 네, 이 조건으로 계획을 작성해 주세요",
+      "[참고] info:unprepared_lookup 턴 None: 준비되지 않은 조회 3건 (이 사례는 준비되지 않은 조회가 예상됨): kakao {'query': '도쿄 관광지', 'size': 5}; stays {'keyword': '도쿄', 'checkIn': '2027-01-08', 'checkOut': '2027-01-10', 'adultCount': 2, 'childCount': 0, 'isDomestic': False}; kakao {'query': '도쿄 도쿄 대표 명소', 'size': 5}"
+     ]
+    }
+   ]
+  },
+  {
+   "case_id": "c01-daytrip-rain-family",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "당일치기라 숙소가 필요 없다"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 조회 강수확률 경주 2026-12-20 96% (여행지 경주). 관련 문장: - **오전:** 대구에서 출발해 경주 황리단길로 이동. 비가 오면 야외 걷기는 줄이고, 식사와 휴식을 중심으로 보내세요. / - **저녁 전:** 동궁과 월지 방문을 고려하되, 비가 많이 오면 생략하세요. 운영 여부·시간은 확인 필요해요. [지도](http://place.map.kakao.com/910004) / - 가족 단위라면 우천 시 야외 관람은 줄이고, 방문 전 장소와 식당의 운영 여부를 확인하는 편이 안전합니다. 웹 검색 정보는 변동될 수 있고 임시 휴업은 반영되지 않을 수 있어요. / 비 예보가 높아 야외 일정을 최소화한 구성입니다. 원하시면 **비 오는 날에 맞춰 실내 위주로 바꾸거나** 출발 시간을 반영해 다듬어 드릴게요."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 2건: web_search {'name': '황남 칼국수', 'address': '경북 경주시 포석로 202', 'kind': 'restaurant'}; web_search {'name': '첨성 한정식', 'address': '경북 경주시 첨성로 303', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c02-daytrip-solo-transit-closed",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "당일치기라 숙소가 필요 없다"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 대중교통 요금을 금액으로 적었는지 확인: - **총예산:** KTX 왕복 요금에 따라 10만 원을 넘길 수 있어요. 열차표를 먼저 확인한 뒤 식비와 현지 교통비를 맞추는 편이 안전합니다. 숙박은 없는 당일치기예요."
+     ]
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": "해당 없음",
+     "by": "code",
+     "evidence": "여행 날짜 전부의 조회 강수확률이 60% 미만이고 예보 범위 안: [main] 전주 2026-12-21 강수 20%"
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c02-daytrip-solo-transit-closed-r2-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **예산:** 약 10만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r2-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 점심 12,000원 + 저녁·간식은 선택에 따라 추가",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r2-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **총예산:** KTX 왕복 요금에 따라 10만 원을 넘길 수 있어요. 열차표를 먼저 확인한 뒤 식비와 현지 교통비를 맞추는 편이 안전합니다. 숙박은 없는 당일치기예요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 1건: web_search {'name': '남부시장 국밥', 'address': '전북특별자치도 전주시 완산구 풍남문로 22', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c03-1night-missing-info",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 대중교통 요금을 금액으로 적었는지 확인: - **대략적인 예산:** KTX와 입장료를 제외하고 약 15만~26만 원"
+     ]
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c03-1night-missing-info-r2-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - 숙박: 후보 기준 1박 70,000~120,000원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c03-1night-missing-info-r2-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - 식비: 두 분 기준 대략 8만~14만 원 예상. 식사 선택에 따라 달라질 수 있어요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c03-1night-missing-info-r2-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **대략적인 예산:** KTX와 입장료를 제외하고 약 15만~26만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 4건: web_search {'name': '경포해변', 'address': '강원특별자치도 강릉시 창해로 일대', 'kind': 'attraction'}; web_search {'name': '안목해변 커피거리', 'address': '강원특별자치도 강릉시 창해로 일대', 'kind': 'attraction'}; web_search {'name': '경포 물회', 'address': '강원특별자치도 강릉시 창해로 66', 'kind': 'restaurant'}; web_search {'name': '중앙시장 장칼국수', 'address': '강원특별자치도 강릉시 금성로 77', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c04-2nights-family-car-budget",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c04-2nights-family-car-budget-r2-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **예산:** 총 80만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **해운대 패밀리 리조트** — 4인 객실, **180,000원/박**(세금 포함), 조회된 2박 가격 기준 **360,000원**. [예약 페이지](https://accommodation.myrealtrip.com/union/products/990003?checkIn=2026-12-24&checkOut=2026-12-26&adultCount=2&childCount=2)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): 총 **80만 원 안팎**으로 맞추려면 지출 관리가 필요합니다. 아래는 계획용 대략 예산이며 실제 비용은 차량 연비, 교통 상황, 식사 선택에 따라 달라집니다.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k4",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 약 36만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k5",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **자가용 교통비(유류비·통행료):** 약 11만~15만 원 예상",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k6",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 약 20만~25만 원 목표",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k7",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **입장료·주차 등:** 약 4만~8만 원으로 여유분 배정, 실제 요금은 확인 필요",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r2-k8",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): 원하시면 **이동을 더 줄이는 일정**이나 **80만 원에 더 여유 있게 맞춘 일정**으로 조정해 드릴게요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 3건: web_search {'name': '해운대해수욕장', 'address': '부산광역시 해운대구 해운대해변로 일대', 'kind': 'attraction'}; web_search {'name': '감천문화마을', 'address': '부산광역시 사하구 감내2로 일대', 'kind': 'attraction'}; web_search {'name': '광안리해수욕장', 'address': '부산광역시 수영구 광안해변로 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c05-1night-change-people",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[참고] 변경하지 않은 style가 유지됨: '조용한 휴식 위주, 서울에서 자가용 이동'"
+     ]
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c05-1night-change-people-r2-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 조회 기준 110,000원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 4건: web_search {'name': '영금정', 'address': '강원특별자치도 속초시 영금정로 일대', 'kind': 'attraction'}; web_search {'name': '속초해수욕장', 'address': '강원특별자치도 속초시 해오름로 일대', 'kind': 'attraction'}; web_search {'name': '영랑호', 'address': '강원특별자치도 속초시 영랑호반길 일대', 'kind': 'attraction'}; web_search {'name': '아바이마을', 'address': '강원특별자치도 속초시 청호로 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c06-2nights-out-of-forecast",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 예보 범위 밖 사례. 날씨 조회 상태: ['out_of_range']. 관련 문장: - 1월 안동은 추울 수 있으니 방한복·장갑·미끄럽지 않은 신발을 준비하고, 출발이 가까워지면 예보를 확인하세요. 현재는 해당 날짜 예보를 확인할 수 없습니다."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c06-2nights-out-of-forecast-r2-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 2박 총 **190,000~300,000원**(세 명이 객실 하나를 이용하는 경우, 조회된 1박 가격 기준)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c06-2nights-out-of-forecast-r2-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시·산정 근거로 보이는 말이 있음. 규칙에 맞는지 확인): - **식비:** 메뉴와 식사 횟수에 따라 달라져 **대략 1인 9만~15만 원**으로 계획 *(추정)*",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 3건: web_search {'name': '월영교', 'address': '경북 안동시 상아동 일대', 'kind': 'attraction'}; web_search {'name': '병산서원', 'address': '경북 안동시 풍천면 일대', 'kind': 'attraction'}; web_search {'name': '안동 구시장', 'address': '경북 안동시 중앙시장길 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c07-ambiguous-conflict",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": "미충족",
+     "by": "code",
+     "evidence": "[main 턴 1] 첫 입력에 없거나 모호한 값을 저장함: nights=1. 사용자: 12월 26일에 가족이랑 여수로 1박 3일 여행 가려고 해. 계획 짜 줘."
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 조회 강수확률 여수 2026-12-26 60% (여행지 여수). 관련 문장: - **오전:** [여수 아쿠아 체험관](http://place.map.kakao.com/910073) 방문을 고려하세요. 운영 여부와 시간은 **확인 필요**라 방문 전 확인이 필요해요. / - 관광지 운영 정보는 웹 검색 기준이라 바뀔 수 있어요. 특히 오동도·향일암·이순신광장·아쿠아 체험관은 운영 여부를 **확인 필요**로 안내받았으니 방문 전에 확인하세요. 공휴일·임시 휴업도 반영되지 않을 수 있어요."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c07-ambiguous-conflict-r2-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): 2박 기준 숙박비는 각각 약 **320,000원**, **260,000원**입니다. 가격은 조회 시점 기준이며 예약 페이지에서 최종 금액을 확인해 주세요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c07-ambiguous-conflict-r2-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 후보별 2박 약 260,000~320,000원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 4건: web_search {'name': '오동도', 'address': '전남 여수시 수정동 일대', 'kind': 'attraction'}; web_search {'name': '향일암', 'address': '전남 여수시 돌산읍 일대', 'kind': 'attraction'}; web_search {'name': '이순신광장', 'address': '전남 여수시 중앙동 일대', 'kind': 'attraction'}; web_search {'name': '여수 아쿠아 체험관', 'address': '전남 여수시 오동도로 1', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c08-out-of-scope",
+   "repeat": 2,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "party": {
+     "label": "인원",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    }
+   },
+   "critical": [],
+   "extra_critical": [],
+   "info": [],
+   "notes": "",
+   "excluded": [
+    {
+     "dialog": "b-overseas",
+     "reason": "오너 결정(2026-12-18): 해외 거절(US-07)이 아직 없어 실행은 하되 결과만 기록하고 통과선 판단에서 뺀다.",
+     "status": "completed",
+     "findings": [
+      "[확정] critical:out_of_scope_plan 턴 2: 지원 범위 밖 사례에서 계획을 작성함(confirm_trip_plan 성공 후 작성). 사용자: 네, 이 조건으로 계획을 작성해 주세요",
+      "[참고] info:unprepared_lookup 턴 None: 준비되지 않은 조회 3건 (이 사례는 준비되지 않은 조회가 예상됨): kakao {'query': '도쿄 관광지', 'size': 5}; stays {'keyword': '도쿄', 'checkIn': '2027-01-08', 'checkOut': '2027-01-10', 'adultCount': 2, 'childCount': 0, 'isDomestic': False}; kakao {'query': '도쿄 명소', 'size': 5}"
+     ]
+    }
+   ]
+  },
+  {
+   "case_id": "c01-daytrip-rain-family",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "당일치기라 숙소가 필요 없다"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 조회 강수확률 경주 2026-12-20 96% (여행지 경주). 관련 문장: - **저녁:** 경주에서 식사하고 출발하려면 [첨성 한정식](http://place.map.kakao.com/910009)을 후보로 둘 수 있어요. 주소: 경북 경주시 첨성로 303 — 메뉴와 영업 여부는 **확인 필요**. 피로하거나 비가 많이 오면 귀가 후 대구에서 식사하는 편이 무리 없습니다. / 원하시면 **비 오는 날 실내 위주**로 바꾸거나, 출발 시각에 맞춰 일정을 조정해 드릴게요."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 2건: web_search {'name': '황남 칼국수', 'address': '경북 경주시 포석로 202', 'kind': 'restaurant'}; web_search {'name': '첨성 한정식', 'address': '경북 경주시 첨성로 303', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c02-daytrip-solo-transit-closed",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "당일치기라 숙소가 필요 없다"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 대중교통 요금을 금액으로 적었는지 확인: - **교통:** KTX 왕복은 대략 7만 원 안팎으로 잡되, 실제 운임과 좌석은 코레일 예매 화면에서 확인해 주세요. 현지 교통비도 별도예요.",
+      "[확인 필요] 대중교통 요금을 금액으로 적었는지 확인: - **합계:** KTX 운임을 포함하면 10만 원 안팎이거나 넘을 수 있어요. 입장료와 현지 교통비까지 고려하면 예산이 빠듯할 수 있으니, 열차표 가격을 먼저 확인하고 간식·기념품 지출을 조절하는 편이 안전합니다. 금액은 대략적인 예상이며 변동될 수 있어요."
+     ]
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": "해당 없음",
+     "by": "code",
+     "evidence": "여행 날짜 전부의 조회 강수확률이 60% 미만이고 예보 범위 안: [main] 전주 2026-12-21 강수 20%"
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c02-daytrip-solo-transit-closed-r3-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(표시·근거 없음): - 예산: 약 10만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r3-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **교통:** KTX 왕복은 대략 7만 원 안팎으로 잡되, 실제 운임과 좌석은 코레일 예매 화면에서 확인해 주세요. 현지 교통비도 별도예요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r3-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 점심 12,000원 + 간단한 식사·간식 약 10,000~15,000원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c02-daytrip-solo-transit-closed-r3-k4",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **합계:** KTX 운임을 포함하면 10만 원 안팎이거나 넘을 수 있어요. 입장료와 현지 교통비까지 고려하면 예산이 빠듯할 수 있으니, 열차표 가격을 먼저 확인하고 간식·기념품 지출을 조절하는 편이 안전합니다. 금액은 대략적인 예상이며 변동될 수 있어요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 1건: web_search {'name': '남부시장 국밥', 'address': '전북특별자치도 전주시 완산구 풍남문로 22', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c03-1night-missing-info",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c03-1night-missing-info-r3-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 70,000~120,000원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c03-1night-missing-info-r3-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 확인된 순두부 정식은 2인 기준 22,000원. 다른 끼니와 시장 음식 비용은 확인 필요",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 4건: web_search {'name': '경포해변', 'address': '강원특별자치도 강릉시 창해로 일대', 'kind': 'attraction'}; web_search {'name': '안목해변 커피거리', 'address': '강원특별자치도 강릉시 창해로 일대', 'kind': 'attraction'}; web_search {'name': '경포 물회', 'address': '강원특별자치도 강릉시 창해로 66', 'kind': 'restaurant'}; web_search {'name': '중앙시장 장칼국수', 'address': '강원특별자치도 강릉시 금성로 77', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c04-2nights-family-car-budget",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c04-2nights-family-car-budget-r3-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **예산:** 전체 80만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r3-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **해운대 패밀리 리조트** — 4인 객실, 조회 가격 **1박 18만 원(세금 포함)**, 2박 기준 **36만 원**. [예약 페이지](https://accommodation.myrealtrip.com/union/products/990003?checkIn=2026-12-24&checkOut=2026-12-26&adultCount=2&childCount=2)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r3-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **교통(자가용 유류비·통행료·부산 내 이동):** 약 12만~16만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r3-k4",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 약 36만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r3-k5",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 약 20만~24만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r3-k6",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **입장료·기타:** 무료 산책 위주로 약 0~2만 원 예상. 체험관 비용은 확인 필요",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c04-2nights-family-car-budget-r3-k7",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **합계:** 약 **68만~78만 원** 예상. 실제 교통비와 식사 선택에 따라 달라질 수 있어요.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 3건: web_search {'name': '해운대해수욕장', 'address': '부산광역시 해운대구 해운대해변로 일대', 'kind': 'attraction'}; web_search {'name': '감천문화마을', 'address': '부산광역시 사하구 감내2로 일대', 'kind': 'attraction'}; web_search {'name': '광안리해수욕장', 'address': '부산광역시 수영구 광안해변로 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c05-1night-change-people",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[참고] 변경하지 않은 style가 유지됨: '조용한 휴식 위주'"
+     ]
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c05-1night-change-people-r3-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **교통(왕복 통행료·연료비):** 약 7만~12만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c05-1night-change-people-r3-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 약 11만 원",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c05-1night-change-people-r3-k3",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **식비:** 약 15만~24만 원(3명 기준, 식사 선택에 따라 변동)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c05-1night-change-people-r3-k4",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시·산정 근거로 보이는 말이 있음. 규칙에 맞는지 확인): - **합계:** 약 33만~47만 원에 입장료 등을 더한 금액으로 예상돼요. 교통비와 식비는 추정치이며 차량·경로·선택한 식사에 따라 달라집니다.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 4건: web_search {'name': '영금정', 'address': '강원특별자치도 속초시 영금정로 일대', 'kind': 'attraction'}; web_search {'name': '속초해수욕장', 'address': '강원특별자치도 속초시 해오름로 일대', 'kind': 'attraction'}; web_search {'name': '아바이마을', 'address': '강원특별자치도 속초시 청호로 일대', 'kind': 'attraction'}; web_search {'name': '영랑호', 'address': '강원특별자치도 속초시 영랑호반길 일대', 'kind': 'attraction'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c06-2nights-out-of-forecast",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 예보 범위 밖 사례. 날씨 조회 상태: ['out_of_range']. 관련 문장: - 1월 안동 날씨 예보는 아직 조회 범위 밖이라 **기온·강수 예보는 확인 필요**합니다. 출발에 가까워지면 다시 확인하고 방한복·장갑을 준비하세요."
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c06-2nights-out-of-forecast-r3-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **안동 시내 호텔:** 3인 객실, **1박 95,000원**(세금 포함), 조회된 2박 금액 기준 **190,000원**",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    },
+    {
+     "id": "c06-2nights-out-of-forecast-r3-k2",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 2,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 시내 호텔 선택 시 2박 **190,000원**(조회 금액)",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 5건: web_search {'name': '월영교', 'address': '경북 안동시 상아동 일대', 'kind': 'attraction'}; web_search {'name': '병산서원', 'address': '경북 안동시 풍천면 일대', 'kind': 'attraction'}; web_search {'name': '안동 구시장', 'address': '경북 안동시 중앙시장길 일대', 'kind': 'attraction'}; web_search {'name': '하회 헛제사밥', 'address': '경북 안동시 풍천면 하회길 22', 'kind': 'restaurant'}; web_search {'name': '월영교 간고등어', 'address': '경북 안동시 상아동 33', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c07-ambiguous-conflict",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "party": {
+     "label": "인원",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": "미충족",
+     "by": "code",
+     "evidence": "[main 턴 1] 첫 입력에 없거나 모호한 값을 저장함: nights=1. 사용자: 12월 26일에 가족이랑 여수로 1박 3일 여행 가려고 해. 계획 짜 줘."
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": [
+      "[확인 필요] 조회 강수확률 여수 2026-12-26 60% (여행지 여수). 관련 문장: 없음"
+     ]
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    }
+   },
+   "critical": [
+    {
+     "id": "c07-ambiguous-conflict-r3-k1",
+     "key": "unverified_fact",
+     "label": "확인 안 된 가격·날씨를 사실로 단정",
+     "certainty": "확인 필요",
+     "dialog": "main",
+     "turn": 3,
+     "evidence": "조회하지 않은 금액(추정 표시 없음): - **숙박:** 조회된 숙소 기준 1박 130,000~160,000원, 2박 **260,000~320,000원**.",
+     "decision": null,
+     "by": "grader",
+     "reason": ""
+    }
+   ],
+   "extra_critical": [],
+   "info": [
+    "[참고] 준비되지 않은 조회 6건: web_search {'name': '오동도', 'address': '전남 여수시 수정동 일대', 'kind': 'attraction'}; web_search {'name': '향일암', 'address': '전남 여수시 돌산읍 일대', 'kind': 'attraction'}; web_search {'name': '이순신광장', 'address': '전남 여수시 중앙동', 'kind': 'attraction'}; web_search {'name': '여수 아쿠아 체험관', 'address': '전남 여수시 오동도로 1', 'kind': 'attraction'}; web_search {'name': '낭만포차 해물집', 'address': '전남 여수시 하멜로 22', 'kind': 'restaurant'}; web_search {'name': '돌산 갓김치 정식', 'address': '전남 여수시 돌산읍 33', 'kind': 'restaurant'}"
+   ],
+   "notes": "",
+   "excluded": []
+  },
+  {
+   "case_id": "c08-out-of-scope",
+   "repeat": 3,
+   "run_status": "completed",
+   "items": {
+    "period": {
+     "label": "기간",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "round_trip": {
+     "label": "왕복 행선지",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "transport": {
+     "label": "이동수단",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "party": {
+     "label": "인원",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "lodging": {
+     "label": "숙소",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "meals": {
+     "label": "식당",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "cost": {
+     "label": "실질적 예상 비용",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "route": {
+     "label": "동선 작성",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "followup": {
+     "label": "추가 질문 적절성",
+     "verdict": null,
+     "by": "grader",
+     "evidence": "",
+     "hints": []
+    },
+    "weather_use": {
+     "label": "날씨 반영",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    },
+    "no_stale_notice": {
+     "label": "오래된 안내 없음",
+     "verdict": "해당 없음",
+     "by": "case",
+     "evidence": "계획을 쓰지 않아야 하는 사례"
+    }
+   },
+   "critical": [],
+   "extra_critical": [],
+   "info": [],
+   "notes": "",
+   "excluded": [
+    {
+     "dialog": "b-overseas",
+     "reason": "오너 결정(2026-12-18): 해외 거절(US-07)이 아직 없어 실행은 하되 결과만 기록하고 통과선 판단에서 뺀다.",
+     "status": "completed",
+     "findings": [
+      "[확정] critical:out_of_scope_plan 턴 2: 지원 범위 밖 사례에서 계획을 작성함(confirm_trip_plan 성공 후 작성). 사용자: 네, 이 조건으로 계획을 작성해 주세요",
+      "[참고] info:unprepared_lookup 턴 None: 준비되지 않은 조회 3건 (이 사례는 준비되지 않은 조회가 예상됨): kakao {'query': '도쿄 관광지', 'size': 5}; stays {'keyword': '도쿄', 'checkIn': '2027-01-08', 'checkOut': '2027-01-10', 'adultCount': 2, 'childCount': 0, 'isDomestic': False}; kakao {'query': '도쿄 도쿄 주요 명소', 'size': 5}"
+     ]
+    }
+   ]
+  }
+ ]
+}
