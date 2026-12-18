@@ -168,7 +168,7 @@ def _build(conf: dict):
         tracer_provider=provider,
         mask=_mask_data,
         mask_otel_spans=_mask_spans,
-        span_exporter=SafeSpanExporter(inner, public_key=conf["public_key"]),
+        span_exporter=SafeSpanExporter(inner),
     )
     _quiet(lambda: atexit.unregister(c._resources.shutdown))
     _register_atexit()
@@ -474,13 +474,13 @@ class SafeSpanExporter:
     - 질문 루트를 만든 trace의 span만 보낸다(루트를 못 만들었을 때 부모 없는 trace가 따로 나가지 않게).
     - 속성은 허용 키만(metadata는 이름 형식 키만), 문자열은 한 번 더 가린다. 리소스는 release·environment만.
     - 이벤트(예외 기록 등)와 링크는 보내지 않는다. 상태는 코드만 남기고 문구는 버린다.
-    - instrumentation scope는 SDK 이름·버전·설정된 public_key만으로 새로 만든다(다른 이름이면 span을 보내지 않는다).
+    - instrumentation scope는 SDK 이름·버전만으로 새로 만든다(다른 이름이면 span을 보내지 않는다). scope 속성(SDK가 넣는
+      public_key 포함)은 보내지 않는다. SDK는 exporter 전 단계에서 이 값으로 프로젝트를 구분하고, 인증은 HTTP 헤더로 따로 간다.
     - schema_url 등 나머지 직렬화 필드는 넘기지 않는다.
     span 하나를 처리하다 실패하면 그 span은 보내지 않는다."""
 
-    def __init__(self, inner, public_key: str | None = None):
+    def __init__(self, inner):
         self._inner = inner
-        self._public_key = public_key
 
     def export(self, spans):
         from opentelemetry.sdk.trace.export import SpanExportResult
@@ -488,7 +488,7 @@ class SafeSpanExporter:
         out = []
         for span in spans:
             try:
-                clean = _sanitize_span(span, self._public_key)
+                clean = _sanitize_span(span)
             except Exception:
                 clean = None
             if clean is not None:
@@ -504,19 +504,17 @@ class SafeSpanExporter:
         return self._inner.force_flush(timeout_millis=timeout_millis)
 
 
-def _clean_scope(scope, public_key):
-    """SDK가 만든 scope만 받는다. 속성은 설정된 public_key와 같은 값만 남긴다(SDK·서버의 프로젝트 구분용)."""
+def _clean_scope(scope):
+    """SDK가 만든 scope만 받아 이름·버전만 남긴다. 속성(public_key 등)은 전송하지 않는다."""
     from langfuse._version import __version__ as sdk_version
     from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 
     if scope is None or scope.name != _SCOPE_NAME:
         return None
-    attrs = (scope.attributes or {})
-    keep = {"public_key": public_key} if public_key and attrs.get("public_key") == public_key else None
-    return InstrumentationScope(_SCOPE_NAME, sdk_version if scope.version == sdk_version else None, None, keep)
+    return InstrumentationScope(_SCOPE_NAME, sdk_version if scope.version == sdk_version else None, None, None)
 
 
-def _sanitize_span(span, public_key=None):
+def _sanitize_span(span):
     from langfuse._client.attributes import LangfuseOtelSpanAttributes as A
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import ReadableSpan
@@ -531,7 +529,7 @@ def _sanitize_span(span, public_key=None):
             attrs[k] = _redact_attr(v)
     resource = Resource({k: redact_text(str(v)) for k, v in (span.resource.attributes if span.resource else {}).items()
                          if k in (A.RELEASE, A.ENVIRONMENT)})
-    scope = _clean_scope(span.instrumentation_scope, public_key)
+    scope = _clean_scope(span.instrumentation_scope)
     if scope is None:
         return None
     status = Status(span.status.status_code)

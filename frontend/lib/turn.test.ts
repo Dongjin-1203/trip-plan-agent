@@ -103,3 +103,48 @@ test("final 전 읽기 오류는 실패로 알린다", async () => {
   assert.equal(state.fails, 1);
   assert.equal(state.busy, false);
 });
+
+test("서버 error 이벤트 뒤 재시도 중에 이전 스트림의 늦은 읽기 오류가 새 턴을 덮지 않는다", async () => {
+  const { state, start } = screen();
+  const errors: string[] = [];
+  const withError = (name: string) => {
+    const h = start(name);
+    return {
+      ...h,
+      // Chat.tsx는 error 이벤트에서 대화를 다시 불러오고, 실패하면 오류 문구와 재시도 버튼을 보인다.
+      onEvent: async (ev: ChatEvent) => {
+        h.onEvent(ev);
+        if (ev.type === "error") {
+          await Promise.reject(new Error("reload failed")).catch(() => errors.push(name));
+        }
+      },
+    };
+  };
+
+  const first = controlledStream();
+  const t1 = runTurn(first.stream, withError("q1"));
+  first.event({ type: "token", text: "a" });
+  first.event({ type: "error", detail: "모델 오류" } as unknown as ChatEvent);
+  await tick();
+  assert.deepEqual(errors, ["q1"], "오류 표시(재시도 버튼)가 남는다");
+  assert.equal(state.busy, false, "재시도를 누를 수 있다");
+
+  // 이전 스트림이 열려 있는 동안 재시도한다.
+  const retry = controlledStream();
+  const t2 = runTurn(retry.stream, withError("retry"));
+  retry.event({ type: "token", text: "b" });
+  await tick();
+  first.fail(new Error("network reset")); // 늦은 읽기 오류
+  assert.equal(await t1, "error");
+  await tick();
+  assert.equal(state.busy, true, "재시도 턴은 아직 진행 중이다");
+  assert.equal(state.live, "retry:b");
+  assert.equal(state.fails, 0, "끝난 턴의 연결 오류를 새 실패로 알리지 않는다");
+  assert.deepEqual(errors, ["q1"]);
+
+  retry.event(FINAL);
+  retry.end();
+  assert.equal(await t2, "final");
+  assert.equal(state.busy, false);
+  assert.equal(state.live, null);
+});

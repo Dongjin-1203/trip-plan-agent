@@ -3,6 +3,7 @@
 확인하는 것: 키 없음·일부만 있음, 추적 서버 실패·지연, 추적 코드 예외, 스트리밍 중 오류, 동시에 들어온 질문,
 한 질문의 모든 단계가 trace 하나에 묶임(버전·모델·session·토큰), 민감 값 차단."""
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -632,9 +633,10 @@ def test_whole_otlp_body_is_filtered_not_only_span_attributes(collector, monkeyp
     assert root["status"] == "" and "http.request.header.authorization" not in root["attrs"]
     assert all(s["status"] == "" for s in spans)  # 상태 문구는 어떤 형식이든 보내지 않는다
     assert all(s["scope"]["name"] == "langfuse-sdk" and s["scope"]["schema_url"] == "" for s in spans)
-    assert all(set(s["scope"]["attrs"]) == {"public_key"} and s["scope"]["version"] for s in spans)
+    assert all(s["scope"]["attrs"] == {} and s["scope"]["version"] for s in spans)  # scope 속성(공개 키 포함)은 보내지 않는다
+    public_key = os.environ["LANGFUSE_PUBLIC_KEY"]
     text = _everything(collector)
-    for v in (OPENAI_KEY, "SENTINELdbpass", BEARER, IP, CLIENT_A, STATUS_TOKEN, SCOPE_TOKEN):
+    for v in (OPENAI_KEY, "SENTINELdbpass", BEARER, IP, CLIENT_A, STATUS_TOKEN, SCOPE_TOKEN, public_key):
         assert v not in text, v
 
 
@@ -642,12 +644,13 @@ def test_whole_otlp_check_catches_leaks_when_final_filter_is_off(collector, monk
     """검사 자체가 유효한지: 마지막 거름망(SafeSpanExporter)을 빼면 위 검사가 값을 찾아야 한다."""
     _sensitive_setup(monkeypatch)
     _inject_outside_attributes(monkeypatch)
-    monkeypatch.setattr(tracing, "_sanitize_span", lambda span, public_key=None: span)
+    monkeypatch.setattr(tracing, "_sanitize_span", lambda span: span)
     enable(monkeypatch, collector)
     run()
     tracing.flush(10)
     text = _everything(collector)
     assert OPENAI_KEY in text and BEARER in text and STATUS_TOKEN in text and SCOPE_TOKEN in text
+    assert os.environ["LANGFUSE_PUBLIC_KEY"] in text  # 거름망이 없으면 SDK scope의 공개 키가 본문에 실린다
 
 
 EMAIL = "traveler.SENTINEL@example.com"
