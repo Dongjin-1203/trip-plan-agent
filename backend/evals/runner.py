@@ -25,12 +25,20 @@ DEFAULT_OUT = harness.EVAL_DIR / "runs"
 DEFAULT_MAX_COST = 1.0
 
 
-def _git(*args: str, raw: bool = False) -> str | None:
+def _git_bytes(*args: str) -> bytes | None:
     try:
-        out = subprocess.run(["git", *args], cwd=harness.EVAL_DIR, capture_output=True, timeout=20, check=True).stdout.decode("utf-8", "replace")
-        return out if raw else out.strip()
+        return subprocess.run(["git", *args], cwd=harness.EVAL_DIR, capture_output=True, timeout=20, check=True).stdout
     except Exception:
         return None
+
+
+def _git(*args: str, raw: bool = False) -> str | None:
+    """표시용 문자열. 해시는 _git_bytes의 바이트에 직접 한다."""
+    out = _git_bytes(*args)
+    if out is None:
+        return None
+    text = out.decode("utf-8", "replace")
+    return text if raw else text.strip()
 
 
 def code_version() -> dict:
@@ -40,11 +48,11 @@ def code_version() -> dict:
     if status:
         # 미커밋 변경을 나중에 커밋과 대조할 수 있게 diff 해시와 바뀐 경로를 남긴다(내용은 남기지 않는다).
         # 해시 대상: git diff HEAD --binary(추적 파일의 스테이지·미스테이지 변경 모두). 추적하지 않는 파일은 경로만.
-        diff = _git("diff", "HEAD", "--binary", raw=True)
+        diff = _git_bytes("diff", "HEAD", "--binary")  # 디코딩하지 않은 git 출력 바이트에 해시한다
         lines = (_git("status", "--porcelain", raw=True) or "").splitlines()
         out["dirty_paths"] = sorted(line[3:] for line in lines if len(line) > 3)
         out["untracked_paths"] = sorted(line[3:] for line in lines if line.startswith("??"))
-        out["diff_sha256"] = hashlib.sha256(diff.encode("utf-8")).hexdigest() if diff is not None else None
+        out["diff_sha256"] = hashlib.sha256(diff).hexdigest() if diff is not None else None
         out["diff_note"] = "대조: git diff <commit> <나중 커밋> --binary | sha256sum (추적하지 않는 파일은 해시에 없고 untracked_paths에 경로만 있다)"
     return out
 

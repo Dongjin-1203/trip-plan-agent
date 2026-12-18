@@ -32,6 +32,7 @@
 # 3) 채점: 실행 폴더의 scoresheet.json을 채운 뒤 검증·집계
 .venv/Scripts/python -m evals score evals/runs/<run_id>
 #    채점 세션이 판정을 grading.json(decisions·results)으로 남겼다면 판정을 바꾸지 않고 표준 파일로 옮긴다:
+#    (판정 행 집합이 채점표와 정확히 같고, 판정 행에서 다시 계산한 집계가 results와 같을 때만 쓴다. 채점 근거는 grader_evidence)
 .venv/Scripts/python -m evals import-grading evals/runs/<run_id> --grader "<채점 세션>"
 
 # 4) 두 실행 비교

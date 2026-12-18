@@ -49,10 +49,10 @@
 | `transcript.md` | 사례별 대화 전문(채점 근거) |
 | `scoresheet.json` | 채점 전 빈 채점표 |
 | `grading.json` / `grading.md` | 독립 채점 결과(이 폴더로 옮기면서 내용은 고치지 않았다) |
-| `scoresheet_graded.json` | `grading.json`의 판정과 근거를 그대로 옮긴 표준 채점 파일 |
+| `scoresheet_graded.json` | `grading.json`의 판정을 그대로 옮긴 표준 채점 파일. 채점 세션의 근거는 칸마다 `grader_evidence`에 그대로 있고, 코드·사례가 정한 칸의 자동 근거(`evidence`)도 유지한다. 통과선에서 뺀 c08b의 판정은 `excluded[].grading`에 있다 |
 | `score_result.json` / `score_report.md` | 표준 집계 결과. `compare`가 읽는다 |
 
-`scoresheet_graded.json`·`score_result.json`·`score_report.md`는 `backend/`에서 다음 명령으로 다시 만든다. 옮긴 뒤 집계가 `grading.json`의 results(통과 여부·중대 오류 수·미충족 수)와 다르면 멈춘다.
+`scoresheet_graded.json`·`score_result.json`·`score_report.md`는 `backend/`에서 다음 명령으로 다시 만든다. 판정 행의 (대화, 항목·후보) 집합이 빈 채점표·실행 기록에서 만든 기준 집합과 정확히 같지 않거나(빠짐·모르는 키·중복), 판정 행에서 다시 계산한 집계(통과 여부·중대 오류 수·미충족 수·미충족 항목)가 `grading.json`의 results와 다르면 종료 코드 2로 멈추고 파일을 쓰지 않는다.
 
 ```bash
 python -m evals import-grading evals/baselines/2026-12-18-gpt-6-luna --grader "독립 채점 세션(Codex, 작성 미참여, 모델 호출 0회)"

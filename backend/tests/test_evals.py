@@ -994,96 +994,137 @@ def test_overseas_dialog_is_recorded_but_excluded_from_pass_line(tmp_path, polic
 
 
 # ── 15. 채점 세션의 grading.json을 판정 그대로 표준 채점 파일로 옮긴다 ──
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 from evals import import_grading  # noqa: E402
 
 BASELINE = Path(harness.EVAL_DIR) / "baselines" / "2026-12-18-gpt-6-luna"
+BASELINE_GRADER = "독립 채점 세션(Codex, 작성 미참여, 모델 호출 0회)"
+OUTPUTS = ("scoresheet_graded.json", "score_result.json", "score_report.md")
 
 
-def _grading_doc(sheet, result, excluded_decisions=()):
-    """채운 채점 파일을 grading.json 형식(decisions + results)으로 바꾼다."""
-    to_g = {"오류": "확정", "오류 아님": "아님"}
-    decisions = []
-    for e in sheet["entries"]:
-        for k, c in e["items"].items():
-            decisions.append({"id": f"{e['case_id']}-r{e['repeat']}-{k}", "type": "item", "key": k, "case_id": e["case_id"],
-                              "repeat": e["repeat"], "dialog_id": "main", "verdict": c["verdict"],
-                              "evidence": c.get("evidence") or "사례 규칙", "source": c["by"]})
-        for c in e["critical"]:
-            decisions.append({"id": c["id"], "type": "critical", "key": c["key"], "case_id": e["case_id"], "repeat": e["repeat"],
-                              "dialog_id": c["dialog"], "verdict": to_g[c["decision"]], "evidence": c.get("reason") or "코드",
-                              "source": c["by"]})
-    results = [{"case_id": r["case_id"], "repeat": r["repeat"], "passed": r["pass"], "critical_count": r["critical"],
-                "unmet_count": r["unmet"]} for r in result["rows"]]
-    return {"run_id": sheet["run_id"], "decisions": decisions + list(excluded_decisions), "results": results}
+def _baseline_copy(tmp_path):
+    folder = tmp_path / "baseline"
+    shutil.copytree(BASELINE, folder)
+    return folder
 
 
-def test_import_grading_keeps_verdicts_and_checks_totals(tmp_path, policy):
-    policy.bad_text = True  # 확인 필요 후보가 생기게 한다
-    folder, run = offline_run(tmp_path, case_ids=["c01", "c08"])
-    blank = json.loads((folder / "scoresheet.json").read_text(encoding="utf-8"))
-    filled = fill(blank, verdict="미충족", decision="오류")
-    want = grading.evaluate(filled, run, CASES, RUBRIC)
-    assert any(c["by"] == "grader" for e in blank["entries"] for c in e["critical"])
-    b_decision = {"id": "c08-out-of-scope-r1-b-followup", "type": "item", "key": "followup", "case_id": "c08-out-of-scope",
-                  "repeat": 1, "dialog_id": "b-overseas", "verdict": "미충족", "evidence": "해외 안내 없음", "source": "grader"}
-    doc = _grading_doc(filled, want, [b_decision])
-    out = import_grading.to_sheet(blank, doc, "test-session")
-    got = grading.evaluate(out, run, CASES, RUBRIC)
-    assert [(r["status"], r["critical"], r["unmet"]) for r in got["rows"]] == [(r["status"], r["critical"], r["unmet"]) for r in want["rows"]]
-    import_grading.check_against(got, doc)
-    c08 = [e for e in out["entries"] if e["case_id"].startswith("c08")][0]
-    assert c08["excluded"][0]["grading"][0]["verdict"] == "미충족"  # 제외 대화 판정은 기록만
-    assert out["converted_from"]["file"] == "grading.json"
-    # 빠진 판정, 코드가 정한 판정과 다른 값, 알 수 없는 값, 다른 run_id는 멈춘다
-    for mutate in (
-        lambda d: d["decisions"].pop(next(i for i, x in enumerate(d["decisions"]) if x["source"] == "grader")),
-        lambda d: next(x for x in d["decisions"] if x["source"] == "case").update(verdict="충족"),
-        lambda d: next(x for x in d["decisions"] if x["type"] == "critical" and x["source"] == "grader").update(verdict="아마"),
-        lambda d: d.update(run_id="other"),
-        lambda d: d["decisions"].append(dict(d["decisions"][0])),
-    ):
-        bad = copy.deepcopy(doc)
-        mutate(bad)
-        with pytest.raises(import_grading.GradingImportError):
-            import_grading.to_sheet(blank, bad, "test-session")
-    # 채점 세션이 낸 집계와 다르면 멈춘다
-    off = copy.deepcopy(doc)
-    off["results"][0]["unmet_count"] += 1
-    with pytest.raises(import_grading.GradingImportError):
-        import_grading.check_against(got, off)
+def _import_must_fail(folder, mutate):
+    """grading.json을 바꾼 뒤 import-grading이 종료 코드 2로 멈추고 산출물을 바꾸지 않는지 본다."""
+    doc = json.loads((folder / "grading.json").read_text(encoding="utf-8"))
+    mutate(doc)
+    (folder / "grading.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    before = {f: (folder / f).read_bytes() for f in OUTPUTS}
+    assert cli.main(["import-grading", str(folder), "--grader", BASELINE_GRADER]) == 2
+    assert {f: (folder / f).read_bytes() for f in OUTPUTS} == before
 
 
-def test_saved_baseline_score_is_reproducible_and_compare_reads_it():
-    run = json.loads((BASELINE / "run.json").read_text(encoding="utf-8"))
-    sheet = json.loads((BASELINE / "scoresheet.json").read_text(encoding="utf-8"))
-    doc = json.loads((BASELINE / "grading.json").read_text(encoding="utf-8"))
-    saved = json.loads((BASELINE / "score_result.json").read_text(encoding="utf-8"))
-    out = import_grading.to_sheet(sheet, doc, saved["grader"])
-    result = grading.evaluate(out, run, CASES, RUBRIC)
-    import_grading.check_against(result, doc)
-    assert result == saved  # 저장한 score_result.json은 grading.json에서 그대로 다시 나온다
+def _first(doc, **kw):
+    return next(d for d in doc["decisions"] if all(d.get(k) == v for k, v in kw.items()))
+
+
+def test_saved_baseline_import_is_reproducible_and_keeps_grader_evidence():
+    filled, result = import_grading.build(BASELINE, BASELINE_GRADER)
+    assert filled == json.loads((BASELINE / "scoresheet_graded.json").read_text(encoding="utf-8"))
+    assert result == json.loads((BASELINE / "score_result.json").read_text(encoding="utf-8"))
     assert result["overall"] == "불통과" and not result["errors"]
-    cmp = report.compare_md(run, run, saved, saved)
+    doc = json.loads((BASELINE / "grading.json").read_text(encoding="utf-8"))
+    # c07 followup은 코드가 미충족으로 정한 칸: 자동 근거는 그대로, 채점 세션 근거는 grader_evidence에 그대로
+    for rep in (1, 2, 3):
+        e = next(x for x in filled["entries"] if x["case_id"] == "c07-ambiguous-conflict" and x["repeat"] == rep)
+        cell = e["items"]["followup"]
+        src = _first(doc, case_id="c07-ambiguous-conflict", repeat=rep, type="item", key="followup")
+        assert cell["by"] == "code" and cell["verdict"] == "미충족" and "nights=1" in cell["evidence"]
+        assert cell["grader_evidence"] == src["evidence"] != cell["evidence"]
+    # 모든 판정 행의 근거가 어딘가에 그대로 남는다(제외 대화 포함, 중복 없이)
+    kept = []
+    for e in filled["entries"]:
+        kept += [c["grader_evidence"] for c in list(e["items"].values()) + e["critical"]]
+        for x in e["excluded"]:
+            kept += [g["evidence"] for g in x["grading"]]
+    assert sorted(kept) == sorted(d["evidence"] for d in doc["decisions"])
+    c08 = [e for e in filled["entries"] if e["case_id"] == "c08-out-of-scope"]
+    assert all([(g["type"], g["key"]) for g in e["excluded"][0]["grading"]] == [("critical", "out_of_scope_plan"), ("item", "followup")] for e in c08)
+    # compare가 저장된 결과를 읽는다(c01~c07 0/21, c08 3/3, c08b 제외)
+    run = json.loads((BASELINE / "run.json").read_text(encoding="utf-8"))
+    cmp = report.compare_md(run, run, result, result)
     for case in CASES["cases"][:7]:
-        assert f"| {case['id']} | 0/3 | 0/3 |" in cmp  # c01~c07 0/21
-    assert "| c08-out-of-scope | 3/3 | 3/3 |" in cmp  # c08a 3/3
+        assert f"| {case['id']} | 0/3 | 0/3 |" in cmp
+    assert "| c08-out-of-scope | 3/3 | 3/3 |" in cmp
     assert "통과선 제외(결과만 기록, 통과율·자동 검사 개수에 넣지 않음): c08-out-of-scope b-overseas" in cmp
-    assert "채점 전" not in cmp
 
 
-# ── 16. 미커밋 변경이 있으면 diff 해시와 경로를 남긴다 ──
-def test_code_version_records_diff_hash_when_dirty(monkeypatch):
+def test_import_grading_cli_writes_same_files(tmp_path):
+    folder = _baseline_copy(tmp_path)
+    for f in OUTPUTS:
+        (folder / f).unlink()
+    assert cli.main(["import-grading", str(folder), "--grader", BASELINE_GRADER]) == 0
+    for f in OUTPUTS:
+        assert (folder / f).read_bytes() == (BASELINE / f).read_bytes(), f
+
+
+def _swap_failure(doc):
+    r = next(r for r in doc["results"] if r["failures"] and "period" not in r["failures"])
+    r["failures"] = ["period" if f == r["failures"][0] else f for f in r["failures"]]  # 개수는 그대로
+
+
+def _change_dialog_and_key(doc):
+    d = _first(doc, type="critical", key="unverified_fact", source="grader")
+    d["dialog_id"], d["key"] = "b-overseas", "out_of_scope_plan"
+
+
+def _move_row(doc):
+    d = _first(doc, case_id="c01-daytrip-rain-family", repeat=1, type="item", key="meals")
+    d["repeat"] = 2
+
+
+MUTATIONS = {
+    # 검수자가 시도한 변형
+    "없는 dialog_id": lambda doc: _first(doc, type="item", key="period").update(dialog_id="no-such-dialog"),
+    "dialog_id와 key 동시 변경": _change_dialog_and_key,
+    "failures 바꿔치기(개수 유지)": _swap_failure,
+    "results 행 중복 추가": lambda doc: doc["results"].insert(0, dict(doc["results"][5])),
+    # 같은 설계에서 나오는 나머지 경우
+    "판정 행 빠짐": lambda doc: doc["decisions"].remove(_first(doc, type="item", key="route")),
+    "판정 행 중복": lambda doc: doc["decisions"].append(dict(_first(doc, type="critical", source="grader"))),
+    "모르는 항목 key": lambda doc: _first(doc, type="item", key="cost").update(key="budget"),
+    "다른 칸으로 옮김": _move_row,
+    "제외 대화 행 중복": lambda doc: doc["decisions"].append(dict(_first(doc, dialog_id="b-overseas", type="item"))),
+    "제외 대화 행 빠짐": lambda doc: doc["decisions"].remove(_first(doc, dialog_id="b-overseas", type="critical")),
+    "코드 판정 뒤집기": lambda doc: _first(doc, case_id="c07-ambiguous-conflict", key="followup").update(verdict="충족"),
+    "근거 비움": lambda doc: _first(doc, type="item", source="grader").update(evidence=" "),
+    "results 행 빠짐": lambda doc: doc["results"].pop(),
+    "results 통과 여부만 바꿈": lambda doc: doc["results"][0].update(passed=True),
+    "results 개수만 바꿈": lambda doc: doc["results"][0].update(unmet_count=doc["results"][0]["unmet_count"] + 1),
+}
+
+
+@pytest.mark.parametrize("name", list(MUTATIONS))
+def test_import_grading_refuses_mismatched_grading(tmp_path, name):
+    _import_must_fail(_baseline_copy(tmp_path), MUTATIONS[name])
+
+
+# ── 16. 미커밋 변경이 있으면 git 출력 바이트의 diff 해시와 경로를 남긴다 ──
+def test_code_version_hashes_raw_diff_bytes(tmp_path, monkeypatch):
     import hashlib
 
-    diff = "diff --git a/x b/x\n+1\n"
-    answers = {("status", "--porcelain"): " M backend/x.py\n?? backend/new.py\n", ("rev-parse", "HEAD"): "abc",
-               ("diff", "HEAD", "--binary"): diff}
-    monkeypatch.setattr(runner, "_git", lambda *a, raw=False: answers[a] if raw else answers[a].strip())
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false"]
+    run_git = lambda *a: subprocess.run([*git, *a], cwd=repo, check=True, capture_output=True).stdout  # noqa: E731
+    run_git("init", "-q")
+    (repo / "a.txt").write_bytes(b"plain\n")
+    run_git("add", "a.txt")
+    run_git("commit", "-q", "-m", "init")
+    monkeypatch.setattr(runner.harness, "EVAL_DIR", repo)
+    assert runner.code_version()["dirty"] is False
+    (repo / "a.txt").write_bytes(b"plain\n\xff\xfe latin-1 \xe9\n")  # UTF-8로 해석할 수 없는 바이트
+    (repo / "new.txt").write_bytes(b"x\n")
     v = runner.code_version()
-    assert v["dirty"] is True and v["dirty_files"] == 2
-    assert v["dirty_paths"] == ["backend/new.py", "backend/x.py"] and v["untracked_paths"] == ["backend/new.py"]
-    assert v["diff_sha256"] == hashlib.sha256(diff.encode("utf-8")).hexdigest()
-    answers[("status", "--porcelain")] = ""
-    assert runner.code_version() == {"commit": "abc", "dirty": False, "dirty_files": 0}
+    raw = run_git("diff", "HEAD", "--binary")
+    assert b"\xff" in raw or b"GIT binary patch" in raw
+    assert v["diff_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert v["diff_sha256"] != hashlib.sha256(raw.decode("utf-8", "replace").encode("utf-8")).hexdigest()
+    assert v["dirty"] is True and v["dirty_paths"] == ["a.txt", "new.txt"] and v["untracked_paths"] == ["new.txt"]
