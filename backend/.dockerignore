@@ -7,3 +7,5 @@ __pycache__
 !.env.example
 tests
 .pytest_cache
+# US-05 평가 도구·사례·결과는 배포 이미지에 넣지 않는다
+evals

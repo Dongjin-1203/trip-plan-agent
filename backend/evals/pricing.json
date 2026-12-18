@@ -1,0 +1,35 @@
+{
+ "_note": [
+  "채팅 모델 단가(USD, 100만 토큰당, Standard 처리·짧은 문맥 기준). 결과의 비용은 응답이 알려 준 토큰 수에 이 단가를 곱한 계산값이며 청구액이 아니다.",
+  "여기에 없는 모델은 비용을 '모름'으로 적는다(0으로 적지 않는다). 단가를 추가할 때는 확인일과 공식 출처 URL을 함께 적는다.",
+  "cache_write는 캐시 쓰기 단가다. 응답 사용량에 캐시 쓰기 토큰이 따로 오지 않으면 계산 비용에는 일반 입력 단가를 쓰고, 호출 전 상한 검사에는 둘 중 큰 단가를 쓴다.",
+  "eval_max_output_tokens는 평가에서 요청마다 보내는 출력 토큰 한도다(gpt-4o-mini: max_completion_tokens, Responses API: max_output_tokens. 추론 토큰도 여기에 든다). 같은 값을 호출 전 비용 검사와 예상치 표의 최악 비용에 쓴다. 제품 코드는 출력 길이를 제한하지 않으므로 평가에서만 생성자 인자로 넣는다.",
+  "model_max_output_tokens는 공식 문서의 모델 최대 출력(참고용)이다."
+ ],
+ "version": "2026-12-18.2",
+ "currency": "USD",
+ "unit_tokens": 1000000,
+ "models": {
+  "gpt-4o-mini": {
+   "input": 0.15, "cached_input": 0.075, "cache_write": null, "output": 0.60, "eval_max_output_tokens": 4000, "model_max_output_tokens": 16384,
+   "checked": "2026-12-18",
+   "sources": ["https://developers.openai.com/api/docs/models/gpt-4o-mini", "https://developers.openai.com/api/docs/pricing"],
+   "remark": "2027-01-14 종료 예정(https://developers.openai.com/api/docs/deprecations), 권장 대체 gpt-6-luna"
+  },
+  "gpt-6-luna": {
+   "input": 0.10, "cached_input": 0.01, "cache_write": 0.125, "output": 0.50, "eval_max_output_tokens": 8000, "model_max_output_tokens": 128000,
+   "checked": "2026-12-18",
+   "sources": ["https://developers.openai.com/api/docs/models/gpt-6-luna", "https://developers.openai.com/api/docs/pricing"],
+   "remark": "272K 입력 초과 요청은 장문 단가가 적용되나 이 평가의 요청은 그보다 훨씬 작다. 가격표의 12h 캐시 쓰기 단가(0.25)는 적용 조건이 문서에 없어 쓰지 않았다."
+  }
+ },
+ "estimate_assumptions": {
+  "_note": "호출 없이 보여 주는 예상치의 가정. 토큰은 글자 수로 어림한다. 시스템 프롬프트와 도구 설명을 o200k_base 토크나이저로 재 보니 글자당 0.39~0.55토큰이어서 0.6으로 조금 크게 잡았다.",
+  "tokens_per_char": 0.6,
+  "tool_result_chars": 1200,
+  "answer_chars": {"question": 200, "plan": 1800, "tool_call": 120},
+  "worst_input_tokens_per_call": 30000,
+  "default_eval_max_output_tokens": 4000,
+  "_note_worst": "최악 비용은 호출마다 입력 worst_input_tokens_per_call 토큰과 출력 한도(모델의 eval_max_output_tokens, 단가가 없는 모델은 default_eval_max_output_tokens)를 다 쓴다고 보고, 입력 단가는 캐시 쓰기 단가와 일반 입력 단가 중 큰 값을 쓴다(호출 전 검사와 같은 식)."
+ }
+}
