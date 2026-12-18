@@ -141,3 +141,32 @@ class ScriptedChat(BaseChatModel):
 def fake_chat_openai(**kw):
     """chatbot.ChatOpenAI 자리에 넣는다. 콜백과 모델 이름만 받는다."""
     return ScriptedChat(model_name=kw.get("model") or "gpt-4o-mini", callbacks=kw.get("callbacks"))
+
+
+WEB_TEXT = "```json\n{\"found\": true, \"weekly_hours\": {\"sat\": \"09:00-22:00\"}, \"closed_note\": null, \"notes\": \"WEBRAW 입장 마감 21:30\"}\n```\n출처: example"
+
+
+def fake_web_search(monkeypatch, text: str = WEB_TEXT, input_tokens: int = 9_000, output_tokens: int = 300) -> dict:
+    """place_info의 OpenAI 웹 검색을 네트워크 없이 흉내 낸다(실제 SDK + HTTP 대역). 응답은 tests/fixtures의 구조에 사용량을 더한 것.
+    반환 state["bodies"]: SDK가 보낸 요청 본문(프롬프트가 들어 있다). 추적에 이 값이 들어가면 안 된다."""
+    import httpx
+    import openai
+
+    import place_info
+
+    base = json.loads((__import__("pathlib").Path(__file__).parent / "fixtures" / "web_search_with_citation.json").read_text(encoding="utf-8"))
+    base["output"][1]["content"][0]["text"] = text
+    base["model"] = "gpt-4o-mini-2024-07-18"
+    base["usage"] = {"input_tokens": input_tokens, "input_tokens_details": {"cached_tokens": 0},
+                     "output_tokens": output_tokens, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": input_tokens + output_tokens}
+    state = {"bodies": []}
+
+    def handler(request):
+        state["bodies"].append(request.content.decode())
+        return httpx.Response(200, json=base)
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(place_info, "OpenAI", lambda **kw: openai.OpenAI(**{**kw, "api_key": "test"}, http_client=http))
+    monkeypatch.setattr(place_info, "_cache_get", None)
+    monkeypatch.setattr(place_info, "_cache_put", None)
+    return state

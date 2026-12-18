@@ -5,13 +5,18 @@
   아무것도 하지 않는다. 주소는 LANGFUSE_BASE_URL로만 받는다(직접 설치로 옮길 수 있게).
 - 추적 코드의 예외는 여기서 삼킨다. 추적이 실패해도 사용자 응답은 그대로 나간다.
 - 전송은 SDK의 백그라운드 스레드가 하고, 응답 직후의 전송 대기(flush)는 FLUSH_WAIT_SECONDS를 넘기지 않는다.
-- 내보내는 값에서 비밀 값(키, DATABASE_URL, 인증 헤더), IP, 사용자 격리용 client id를 지운다(mask).
-  오류는 예외 종류만 남긴다(원문에 키 일부나 내부 정보가 들어갈 수 있다).
+- 남기는 것은 질문, 장소명, 출처 URL, 조건·상태 이름, 숫자(토큰, 비용, 시간, 횟수), 웹 검색 모델의 응답 원문뿐이다.
+  프롬프트 전문, 대화 모델의 답변 원문, 주소, 키, 헤더, 요청 본문은 넣지 않는다.
+  - 이 앱이 만든 observation은 위 항목만 골라 넣는다(chatbot, place_info).
+  - 그 밖의 observation(LangChain 자동 계측의 모델 호출)은 내보내기 직전에 입력을 지우고, 출력은 도구 이름과 글자 수로 줄인다.
+  - 마지막으로 모든 문자열에서 비밀 값(키, DATABASE_URL, 인증 헤더), IP, 사용자 격리용 client id를 지운다.
+  - 오류는 예외 종류 이름만 남긴다(원문에 키 일부나 내부 정보가 들어갈 수 있다).
 
 trace 구조(유닛 = trace 1 + observation 수)
   travel_chat_turn (agent, 루트) ─┬─ ChatOpenAI (generation, 모델 호출마다 1)
-                                  └─ 도구 이름 (tool, 외부 조회마다 1) ─ web_search (generation, 장소 정보 조회마다 1)
-HTTP 요청 단위의 하위 단계(카카오 키워드 검색, 지오코딩)는 기록하지 않는다. 유닛만 늘고 도구 단계에서 결과와 시간이 보인다.
+                                  ├─ 도구 이름 (tool, 외부 조회마다 1)
+                                  └─ get_places_info (generation, 장소 정보 조회마다 1: 웹 검색들의 원문·토큰·비용·검색 횟수를 합쳐 기록)
+HTTP 요청 단위의 하위 단계(카카오 키워드 검색, 지오코딩, 장소별 웹 검색)는 따로 기록하지 않는다. 유닛만 늘고 도구 단계에서 결과와 시간이 보인다.
 
 스트리밍 응답은 제너레이터가 next()마다 다른 스레드·문맥에서 돌 수 있다. 그래서 '현재 span'을 한 번 붙여 두지 않고,
 next() 한 번을 실행하는 동안에만 루트 문맥을 붙였다 뗀다(traced_turn). 동시에 처리되는 질문끼리 섞이지 않는다.
@@ -167,6 +172,7 @@ _PATTERNS = [
 ]
 _TOKEN = re.compile(r"[A-Za-z0-9:.\-]+")  # client id(영문·숫자·-)와 IP(숫자·.·:)를 덮는 토큰
 _MAX_IDS = 5000
+_app_spans: OrderedDict[str, None] = OrderedDict()  # 이 앱이 만든 observation의 span id. 나머지는 자동 계측으로 본다
 _sensitive_ids: OrderedDict[str, None] = OrderedDict()
 
 
@@ -180,6 +186,17 @@ def register_sensitive(value: str | None) -> None:
         _sensitive_ids.move_to_end(value)
         while len(_sensitive_ids) > _MAX_IDS:
             _sensitive_ids.popitem(last=False)
+
+
+def _mark_app(obs) -> None:
+    try:
+        span_id = obs.id
+    except Exception:
+        return
+    with _lock:
+        _app_spans[span_id] = None
+        while len(_app_spans) > 20_000:
+            _app_spans.popitem(last=False)
 
 
 def redact_text(text: str) -> str:
@@ -221,8 +238,12 @@ def _mask_spans(*, params):
     patches = {}
     for ident, span in params.spans.items():
         try:
-            updates = {}
+            updates, deletes = {}, []
+            if span.span_id not in _app_spans:
+                updates, deletes = _auto_policy(span.attributes)
             for k, v in span.attributes.items():
+                if k in updates or k in deletes:
+                    continue
                 if isinstance(v, str):
                     masked = redact_text(v)
                     if masked != v:
@@ -231,19 +252,47 @@ def _mask_spans(*, params):
                     masked = [redact_text(x) for x in v]
                     if masked != list(v):
                         updates[k] = masked
-            if updates:
-                patches[ident] = OtelSpanPatch(set_attributes=updates)
+            if updates or deletes:
+                patches[ident] = OtelSpanPatch(set_attributes=updates, delete_attributes=tuple(deletes))
         except Exception:
             patches[ident] = OtelSpanPatch(delete_attributes=tuple(k for k, v in span.attributes.items() if isinstance(v, str)))
     return MaskOtelSpansResult(span_patches=patches)
 
 
-def error_text(e: BaseException, safe: tuple[type, ...] = ()) -> str:
-    """오류를 trace에 남길 문구. safe에 든 예외(사용자에게 보여 주는 안전한 문구)만 메시지를 남기고, 나머지는 종류만 남긴다."""
-    name = type(e).__name__
-    if safe and isinstance(e, safe) and str(e):
-        return f"{name}: {redact_text(str(e))}"[:300]
-    return name
+_KEEP_AUTO_META = ("ls_", "lc_", "is_langchain")  # 자동 계측 metadata 중 남길 것(모델 제공자·이름·종류, 버전)
+
+
+def _auto_policy(attrs) -> tuple[dict, list]:
+    """자동 계측 observation의 내보내기 규칙. 입력(프롬프트 전문)은 지우고, 출력(답변 원문)은 도구 호출 이름과 글자 수로 줄인다."""
+    from langfuse._client.attributes import LangfuseOtelSpanAttributes as A
+
+    deletes = [k for k in attrs if k == A.OBSERVATION_INPUT
+               or (k.startswith(A.OBSERVATION_METADATA + ".") and not k[len(A.OBSERVATION_METADATA) + 1:].startswith(_KEEP_AUTO_META))]
+    updates = {}
+    if A.OBSERVATION_OUTPUT in attrs:
+        updates[A.OBSERVATION_OUTPUT] = json.dumps(summarize_model_output(attrs[A.OBSERVATION_OUTPUT]))
+    return updates, deletes
+
+
+def summarize_model_output(raw) -> dict:
+    """모델 응답을 {도구 호출 이름, 글자 수}로 줄인다. 해석하지 못하면 글자 수만 남긴다."""
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return {"text_chars": len(raw) if isinstance(raw, str) else 0}
+    if isinstance(data, list):
+        data = data[-1] if data else {}
+    if not isinstance(data, dict):
+        return {"text_chars": len(str(data))}
+    calls = data.get("tool_calls") or []
+    names = [c.get("name") or (c.get("function") or {}).get("name") for c in calls if isinstance(c, dict)]
+    content = data.get("content")
+    return {"tool_calls": [n for n in names if isinstance(n, str)], "text_chars": len(content) if isinstance(content, str) else 0}
+
+
+def error_text(e: BaseException) -> str:
+    """오류를 trace에 남길 문구: 예외 종류 이름만."""
+    return type(e).__name__
 
 
 # ── observation ───────────────────────────────────────────────────────
@@ -286,12 +335,12 @@ class Observation:
         if self._obs is not None:
             _quiet(lambda: self._obs.update(**kw))
 
-    def end(self, *, output: Any = None, error: BaseException | None = None, safe: tuple[type, ...] = (), **kw) -> None:
+    def end(self, *, output: Any = None, error: BaseException | None = None, **kw) -> None:
         if self._obs is None or self._ended:
             return
         self._ended = True
         if error is not None:
-            kw.update(level="ERROR", status_message=error_text(error, safe))
+            kw.update(level="ERROR", status_message=error_text(error))
         if output is not None:
             kw["output"] = output
 
@@ -323,21 +372,23 @@ def start(name: str, *, as_type: str = "span", input: Any = None, metadata: Any 
         kw = {"name": name, "as_type": as_type, "input": input, "metadata": metadata}
         if model:
             kw["model"] = model
-        return Observation(c.start_observation(**kw))
+        obs = c.start_observation(**kw)
+        _mark_app(obs)
+        return Observation(obs)
     except Exception as e:
         logger.warning("langfuse observation failed: %s", type(e).__name__)
         return Observation()
 
 
 @contextmanager
-def span(name: str, *, as_type: str = "span", input: Any = None, safe: tuple[type, ...] = ()) -> Iterator[Observation]:
+def span(name: str, *, as_type: str = "span", input: Any = None, model: str | None = None) -> Iterator[Observation]:
     """블록 하나를 observation으로 감싼다. 블록 안의 예외는 종류만 기록하고 그대로 올려 보낸다."""
-    obs = start(name, as_type=as_type, input=input)
+    obs = start(name, as_type=as_type, input=input, model=model)
     try:
         with obs.active():
             yield obs
     except BaseException as e:
-        obs.end(error=e, safe=safe)
+        obs.end(error=e)
         raise
     else:
         obs.end()
@@ -384,7 +435,6 @@ def traced_turn(
     tags: list[str] | None = None,
     metadata: dict[str, str] | None = None,
     summarize: Callable[[dict | None], Any] = lambda final: final,
-    safe: tuple[type, ...] = (),
 ) -> Iterator[dict]:
     """이벤트 제너레이터를 감싸 질문 하나를 trace 하나로 기록한다. 추적이 꺼져 있거나 시작에 실패하면 그대로 흘려보낸다.
     events: 아직 시작하지 않은 제너레이터. 결과(final 이벤트)를 summarize로 줄여 루트 output에 남긴다."""
@@ -411,7 +461,7 @@ def traced_turn(
         root.end(level="WARNING", status_message="cancelled")
         raise
     except BaseException as e:
-        root.end(error=e, safe=safe)
+        root.end(error=e)
         raise
     output = None
     try:
@@ -447,6 +497,7 @@ def _start_turn(*, name, input, session_id, tags, metadata):
         try:
             with propagate_attributes(session_id=session_id, tags=tags, metadata=meta, version=app_version(), trace_name=name):
                 obs = c.start_observation(name=name, as_type="agent", input=input)
+                _mark_app(obs)
                 ctx = otel_trace.set_span_in_context(obs._otel_span, otel_context.get_current())
         finally:
             otel_context.detach(token)
@@ -492,3 +543,33 @@ def web_search_usage(model: str | None, input_tokens: int, cached_tokens: int, o
     }
     cost["total"] = sum(cost.values())
     return usage, cost, meta
+
+
+def record_web_search(model: str | None, places: list[dict]) -> None:
+    """장소 정보 조회 한 번(get_places_info)의 장소별 웹 검색을 지금 observation(generation)에 합쳐 기록한다.
+    places: [{place, cached, calls, searched, drop, input_tokens, cached_tokens, output_tokens, text, sources, model}]
+    observation을 따로 만들지 않으므로 유닛이 늘지 않는다. 장소별 모델 응답 원문은 출력에, 검색 횟수·토큰은 metadata에 남긴다."""
+    c = _state["client"]
+    if c is None or not places:
+        return
+    try:
+        if not _active_parent():
+            return
+        searched = [p for p in places if p.get("calls") is not None]
+        model = next((p["model"] for p in searched if p.get("model")), model)
+        usage, cost, meta = web_search_usage(
+            model,
+            sum(p.get("input_tokens") or 0 for p in searched),
+            sum(p.get("cached_tokens") or 0 for p in searched),
+            sum(p.get("output_tokens") or 0 for p in searched),
+            sum(p.get("calls") or 0 for p in searched),
+        )
+        meta["places"] = [{k: p.get(k) for k in ("place", "status", "cached", "calls", "searched", "drop", "input_tokens", "output_tokens")} for p in places]
+        output = [{"place": p.get("place"), "drop": p.get("drop"), "sources": p.get("sources") or [], "text": p.get("text")}
+                  for p in searched]
+        kw = {"model": model, "usage_details": usage, "metadata": meta, "output": output}
+        if cost is not None:
+            kw["cost_details"] = cost
+        c.update_current_generation(**kw)
+    except Exception as e:
+        logger.warning("langfuse web search record failed: %s", type(e).__name__)

@@ -16,7 +16,7 @@ import tools
 import tracing
 import weather
 from conftest import CLIENT_A, CLIENT_B, headers, parse_sse
-from tracekit import Collector, ScriptedChat, enable, fake_chat_openai, kind, units
+from tracekit import WEB_TEXT, Collector, ScriptedChat, enable, fake_chat_openai, fake_web_search, kind, units
 
 PLACE = [{"name": "첨성대", "address": "경북 경주시 인왕동", "map_link": "http://place.map.kakao.com/1", "x": "129.2", "y": "35.8"}]
 
@@ -100,11 +100,21 @@ def test_one_question_is_one_trace_with_version_model_session_tokens(collector, 
         assert s["attrs"]["langfuse.version"] == "abc1234"
         assert s["resource"]["langfuse.release"] == "abc1234"
         assert json.loads(s["attrs"]["langfuse.trace.metadata.model"]) == "gpt-4o-mini"
-    gen = next(s for s in spans if kind(s) == "generation")
-    assert gen["attrs"]["langfuse.observation.model.name"] == "gpt-4o-mini"
-    assert json.loads(gen["attrs"]["langfuse.observation.usage_details"]) == {"input": 1000, "output": 50, "total": 1050}
+    gens = [s for s in spans if kind(s) == "generation"]
+    for gen in gens:
+        assert gen["attrs"]["langfuse.observation.model.name"] == "gpt-4o-mini"
+        assert json.loads(gen["attrs"]["langfuse.observation.usage_details"]) == {"input": 1000, "output": 50, "total": 1050}
+        assert "langfuse.observation.input" not in gen["attrs"]  # 프롬프트 전문은 보내지 않는다
+    outputs = [json.loads(g["attrs"]["langfuse.observation.output"]) for g in gens]
+    assert {"tool_calls": ["search_places"], "text_chars": 0} in outputs
+    assert {"tool_calls": [], "text_chars": len("첨성대를 추천해요.")} in outputs  # 답변 원문 대신 글자 수
+    tool = next(s for s in spans if kind(s) == "tool")
+    assert json.loads(tool["attrs"]["langfuse.observation.input"]) == {"region": "경주", "category": "관광지"}
+    assert json.loads(tool["attrs"]["langfuse.observation.output"]) == {"count": 1, "names": ["첨성대"]}
     out = json.loads(root["attrs"]["langfuse.observation.output"])
-    assert out["answer"] == "첨성대를 추천해요." and out["tool_calls"] == 1
+    assert out["answer_chars"] == len("첨성대를 추천해요.") and out["tool_calls"] == 1
+    assert out["steps"] == [{"tool": "search_places", "status": "success", "count": 1}]
+    assert json.loads(root["attrs"]["langfuse.observation.input"])["question"] == "경주 관광지 알려줘"
     assert units(spans) == 5
 
 
@@ -198,7 +208,7 @@ def test_error_during_streaming_is_recorded_without_raw_message(collector, monke
     root = next(s for s in spans if not s["parent"])
     gen = next(s for s in spans if kind(s) == "generation")
     assert root["attrs"]["langfuse.observation.level"] == "ERROR"
-    assert root["attrs"]["langfuse.observation.status_message"].startswith("ChatbotError: ")  # 사용자에게 보인 안전한 문구
+    assert root["attrs"]["langfuse.observation.status_message"] == "ChatbotError"  # 종류만
     assert gen["attrs"]["langfuse.observation.level"] == "ERROR"
     assert gen["attrs"]["langfuse.observation.status_message"] == "RuntimeError"  # 종류만
     assert secret_detail.encode() not in collector.raw()
@@ -387,7 +397,9 @@ def test_auth_error_message_with_key_fragment_is_not_exported(collector, monkeyp
     tracing.flush(10)
     assert OPENAI_KEY[-8:].encode() not in collector.raw()
     root = next(s for s in collector.spans() if not s["parent"])
-    assert root["attrs"]["langfuse.observation.status_message"] == "ChatbotError: API 키가 올바르지 않습니다. .env의 키를 확인해 주세요."
+    assert root["attrs"]["langfuse.observation.status_message"] == "ChatbotError"
+    gen = next(s for s in collector.spans() if kind(s) == "generation")
+    assert gen["attrs"]["langfuse.observation.status_message"] == "AuthenticationError"
 
 
 def test_redact_text_patterns(monkeypatch):
@@ -412,6 +424,65 @@ def test_langsmith_tracing_is_forced_off():
     import config  # noqa: F401  설정을 읽을 때 끈다
 
     assert os.environ["LANGSMITH_TRACING"] == "false" and os.environ["LANGCHAIN_TRACING_V2"] == "false"
+
+
+# ── 남기는 내용: 질문, 장소명, 출처 URL, 조건·상태 이름, 숫자, 웹 검색 원문 ──
+ADDRESS = "경북 경주시 인왕동"
+
+
+def test_trace_keeps_only_allowed_content_and_web_search_raw_text(collector, monkeypatch):
+    """웹 검색 모델의 응답 원문·토큰·비용·검색 횟수는 남고, 프롬프트 전문·대화 모델 답변 원문·주소·요청 본문은 빠진다."""
+    enable(monkeypatch, collector)
+    state = fake_web_search(monkeypatch)
+    answer = "SENTINEL대화답변 첨성대를 추천해요."
+    run("경주 첨성대 운영시간 알려줘", script=[
+        [("search_places", {"region": "경주", "category": "관광지"})],
+        [("get_places_info", {"places": [{"name": "첨성대", "address": ADDRESS}], "kind": "attraction"})],
+        answer,
+    ])
+    assert tracing.flush(10)
+    spans = collector.spans()
+    raw = collector.raw().decode("utf-8", "replace")
+    text = _decoded(spans)
+    web = next(s for s in spans if s["name"] == "get_places_info")
+    assert kind(web) == "generation" and units(spans) == 7  # trace 1 + 루트 1 + 모델 3 + 도구 2. 원문을 기존 observation의 출력에 넣어 유닛이 늘지 않는다
+    out = json.loads(web["attrs"]["langfuse.observation.output"])
+    assert out == [{"place": "첨성대", "drop": None, "sources": ["https://example.com/spot/wolji?utm_source=openai"], "text": WEB_TEXT}]
+    assert json.loads(web["attrs"]["langfuse.observation.input"]) == {"places": [{"name": "첨성대"}], "kind": "attraction"}
+    usage = json.loads(web["attrs"]["langfuse.observation.usage_details"])
+    cost = json.loads(web["attrs"]["langfuse.observation.cost_details"])
+    assert usage == {"input": 9_000, "input_cached_tokens": 0, "output": 300, "web_search_call": 1}
+    assert cost["web_search_call"] == pytest.approx(0.01) and cost["total"] > 0.01
+    assert web["attrs"]["langfuse.observation.model.name"] == "gpt-4o-mini-2024-07-18"
+    places = json.loads(web["attrs"]["langfuse.observation.metadata.places"])
+    assert places == [{"place": "첨성대", "status": "found", "cached": False, "calls": 1, "searched": True, "drop": None, "input_tokens": 9_000, "output_tokens": 300}]
+    assert "WEBRAW" in text
+    # 빠지는 것: 시스템 프롬프트, 웹 검색 프롬프트, 요청 본문, 주소, 대화 모델 답변 원문
+    request_body = state["bodies"][0]
+    assert "다음 관광지의 정보를 웹에서 찾아" in request_body and "user_location" in request_body  # 대역이 실제 요청을 받았다
+    for absent in ("# Identity and Goal", "다음 관광지의 정보를 웹에서 찾아", "user_location", ADDRESS, "SENTINEL대화답변"):
+        assert absent not in text and absent not in raw, absent
+
+
+def test_dropped_place_leaves_reason_name_and_raw_text(collector, monkeypatch):
+    """PR #8의 버린 이유 이름이 추적에도 남는다. 원문도 남아 왜 버렸는지 유료 호출 없이 볼 수 있다."""
+    enable(monkeypatch, collector)
+    fake_web_search(monkeypatch, text="정보를 찾지 못했습니다")
+    run("첨성대 운영시간", script=[[("get_places_info", {"places": [{"name": "첨성대", "address": ADDRESS}]})], "확인 못 했어요"])
+    tracing.flush(10)
+    web = next(s for s in collector.spans() if s["name"] == "get_places_info")
+    out = json.loads(web["attrs"]["langfuse.observation.output"])
+    assert out[0]["drop"] == "no_json" and out[0]["text"] == "정보를 찾지 못했습니다"
+
+
+def test_web_search_outside_a_question_records_nothing(collector, monkeypatch):
+    import place_info
+
+    enable(monkeypatch, collector)
+    fake_web_search(monkeypatch)
+    place_info.lookup_places_info([{"name": "첨성대", "address": ADDRESS}])
+    tracing.flush(5)
+    assert collector.spans() == []
 
 
 # ── 웹 검색 비용 계산 ─────────────────────────────────────────────────

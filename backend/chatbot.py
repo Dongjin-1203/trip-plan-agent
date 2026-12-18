@@ -84,9 +84,13 @@ def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = No
         tool = TOOLS.get(call["name"])
         if tool is None:
             raise PlaceSearchError("알 수 없는 도구입니다.")
-        with tracing.span(call["name"], as_type="tool", input=args) as obs, place_info.use_budget(budget):
+        # 장소 정보 조회는 웹 검색 모델 호출이라 generation으로 남긴다(원문·토큰·비용은 place_info가 채운다).
+        web = call["name"] == "get_places_info"
+        with tracing.span(call["name"], as_type="generation" if web else "tool", input=_tool_input(args),
+                          model=place_info._model() if web else None) as obs, place_info.use_budget(budget):
             result = tool.invoke(args)
-            obs.update(output=_tool_output(result))
+            if not web:
+                obs.update(output=_tool_output(result))
         if call["name"] == "find_stays":  # 숙소 서브에이전트: 조회한 숙소와 출처·조회 시각을 기록에 남긴다.
             log.update(source=result["source"], queried_at=result["queried_at"], count=len(result["stays"]), stays=result["stays"])
             shown = [{k: v for k, v in st.items() if k != "image"} for st in result["stays"]]
@@ -131,11 +135,27 @@ def _run_tool(call: dict, done: set, budget: place_info.SearchBudget | None = No
     return ToolMessage(content=content, tool_call_id=call["id"]), log
 
 
-def _tool_output(result):
-    """도구 observation의 output. 결과를 그대로 남기되 숙소 이미지 주소처럼 큰 값은 뺀다."""
-    if isinstance(result, dict) and isinstance(result.get("stays"), list):
-        return {**result, "stays": [{k: v for k, v in st.items() if k != "image"} for st in result["stays"]]}
-    return result
+def _tool_input(args):
+    """도구 observation의 입력. 주소는 빼고 조건(지역, 종류, 날짜, 인원)과 장소명만 남긴다."""
+    if isinstance(args, dict):
+        return {k: _tool_input(v) for k, v in args.items() if k != "address"}
+    if isinstance(args, list):
+        return [_tool_input(v) for v in args]
+    return args
+
+
+WEATHER_KEYS = ("status", "region", "date", "weekday", "temp_max", "temp_min", "precip_prob", "source")
+
+
+def _tool_output(result) -> dict:
+    """도구 observation의 출력. 장소명, 건수, 상태, 날씨 숫자만 남긴다(주소·연락처·링크는 넣지 않는다)."""
+    if isinstance(result, list):  # 장소 검색
+        return {"count": len(result), "names": [r.get("name") for r in result if isinstance(r, dict)]}
+    if isinstance(result, dict) and isinstance(result.get("stays"), list):  # 숙소
+        return {"count": len(result["stays"]), "names": [st.get("name") for st in result["stays"]], "source": result.get("source")}
+    if isinstance(result, dict) and "status" in result:  # 날씨
+        return {k: result.get(k) for k in WEATHER_KEYS if k in result}
+    return {"type": type(result).__name__}
 
 
 def _traced_food(food_request: dict, region: str, places: list[dict]):
@@ -146,7 +166,7 @@ def _traced_food(food_request: dict, region: str, places: list[dict]):
     except BaseException as e:
         obs.end(error=e)
         raise
-    obs.end(output={"total_meals": food["total_meals"], "picked": food["picked"], "failed": food["failed"]})
+    obs.end(output={"total_meals": food["total_meals"], "names": [p.get("name") for p in food["picked"]], "failed": food["failed"]})
     return food
 
 
@@ -302,13 +322,14 @@ def _stream_model(runner, messages, show: bool = True):
 
 
 def _trace_output(final: dict | None) -> dict:
-    """루트 observation의 output. 진행 상황·토큰 조각은 버리고 최종 결과만 남긴다(실행 기록의 단계 목록 포함)."""
+    """루트 observation의 출력. 답변 원문은 넣지 않고 종료 이유, 호출 수, 단계별 도구·상태·건수, 답변 글자 수만 남긴다."""
     if final is None:
-        return {"answer": None}
+        return {"answer_chars": None}
     t = final["trace"]
     return {
-        "answer": final["answer"], "end": t["end"], "tool_calls": t["tool_calls"], "model_calls": t["model_calls"],
-        "grounded": t["grounded"], "offer": final.get("offer"), "steps": t.get("steps"),
+        "answer_chars": len(final["answer"] or ""), "end": t["end"], "tool_calls": t["tool_calls"], "model_calls": t["model_calls"],
+        "grounded": t["grounded"], "offer": final.get("offer"),
+        "steps": [{"tool": st.get("tool"), "status": st.get("status"), "count": st.get("count")} for st in t.get("steps") or []],
     }
 
 
@@ -316,7 +337,7 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
                food_request: dict | None = None, trace: dict | None = None):
     """질문 하나를 처리하며 이벤트를 차례로 내보낸다(_ask_events). 처리 전체(모델 호출·도구 호출)를 Langfuse trace 하나로 묶는다.
     trace: {"session_id": 대화 ID, "tags": [...]}. 같은 session_id의 질문은 Langfuse에서 한 대화로 이어 볼 수 있다.
-    누적 조회 사실(facts)은 크고 중복이라 루트 입력에는 넣지 않는다(모델 호출의 입력에 프롬프트 전체가 남는다)."""
+    루트 입력에는 질문과 조건만 넣는다. 누적 조회 사실(facts)과 대화 기록, 프롬프트 전문은 넣지 않는다."""
     trace = trace or {}
     return tracing.traced_turn(
         _ask_events(question, history, facts, offer_pending, food_request),
@@ -326,7 +347,6 @@ def ask_events(question: str, history: list[dict] | None = None, facts: dict | N
         tags=trace.get("tags"),
         metadata={"model": get_model_name(), "web_search_model": place_info._model()},
         summarize=_trace_output,
-        safe=(ChatbotError,),
     )
 
 

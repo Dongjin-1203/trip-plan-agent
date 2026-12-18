@@ -94,7 +94,7 @@ curl -s -o /dev/null -w "%{http_code}\n" "$(gcloud run services describe travel-
   ```
   `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `APP_VERSION`이 보이면 됩니다.
 - 웹에서 질문 하나(예: "경주 관광지 알려줘")를 보낸 뒤 Langfuse **Tracing**에 `travel_chat_turn` trace가 생기는지, 그 아래 모델 호출(generation)과 도구(tool)가 있는지, Release가 배포한 커밋 SHA인지, 토큰과 비용이 있는지, **Sessions**에 대화별로 묶이는지 봅니다.
-- 사용량은 Langfuse **Settings → Billing/Usage**에서 봅니다. 질문 하나가 쓰는 유닛은 일반 대화 3, 장소 조회 5~6, 여행 계획 작성 10~14입니다(측정 조건은 PR 참고).
+- 사용량은 Langfuse **Settings → Billing/Usage**에서 봅니다. 질문 하나가 쓰는 유닛은 일반 대화 3, 장소 조회 5~6, 여행 계획 작성 9~12입니다(측정 조건과 표는 `backend/tests/test_trace_units.py`). 하루 200회를 모두 계획 작성으로 쓰면 무료 한도를 넘으니 사용량 화면을 월 중간에 한 번 봅니다.
 
 **끄기와 되돌리기**
 - 바로 끄기(코드·키 그대로, 새 리비전만 만듦): `gcloud run services update travel-api --region asia-northeast3 --project trip-plan-agent --update-env-vars LANGFUSE_TRACING_ENABLED=false`. 다음 배포에서 원래대로 켜지므로, 계속 끄려면 `infra/cloudbuild.backend.yaml`의 `_LANGFUSE_TRACING`을 `off`로 바꿔 머지합니다.
