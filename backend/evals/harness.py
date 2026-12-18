@@ -295,11 +295,36 @@ class Meter:
                 raise LimitReached(self.stopped)
             rec = {"n": len(self.calls) + 1, **self.context, "requested_model": requested_model, "response_model": None,
                    "input_bytes": size, "max_output_tokens": sent_limit, "worst_usd": worst, "input_tokens": None, "cached_tokens": None, "cache_write_tokens": None,
-                   "output_tokens": None, "reasoning_tokens": None, "cost_usd": None, "sec": None, "error": None, "_t": time.perf_counter()}
+                   "output_tokens": None, "reasoning_tokens": None, "cost_usd": None, "finish": None, "truncated": False,
+                   "sec": None, "error": None, "_t": time.perf_counter()}
             self.calls.append(rec)
             return rec
 
-    def observe(self, rec: dict, message) -> None:
+    @staticmethod
+    def finish_of(message, info: dict | None = None) -> dict:
+        """응답이 끝난 방식. Chat Completions는 finish_reason(length = 출력 한도), Responses는 status=incomplete와
+        incomplete_details.reason(max_output_tokens = 출력 한도). 정보가 없으면 빈 dict."""
+        meta = {**(info or {}), **(getattr(message, "response_metadata", None) or {})}
+        out = {}
+        if meta.get("finish_reason"):
+            out["finish_reason"] = meta["finish_reason"]
+        if meta.get("status"):
+            out["status"] = meta["status"]
+        details = meta.get("incomplete_details")
+        if isinstance(details, dict) and details.get("reason"):
+            out["incomplete_reason"] = details["reason"]
+        if meta.get("normalized_finish_reason"):
+            out["normalized_finish_reason"] = meta["normalized_finish_reason"]
+        if out:
+            out["truncated"] = (out.get("finish_reason") == "length" or out.get("incomplete_reason") == "max_output_tokens"
+                                or out.get("normalized_finish_reason") == "length")
+        return out
+
+    def observe(self, rec: dict, message, info: dict | None = None) -> None:
+        fin = self.finish_of(message, info)
+        if fin:
+            rec["finish"] = fin
+            rec["truncated"] = rec.get("truncated", False) or fin["truncated"]
         meta = getattr(message, "response_metadata", None) or {}
         model = meta.get("model_name") or meta.get("model")
         if model:
@@ -333,6 +358,7 @@ class Meter:
             "input_tokens": tin, "cached_tokens": s("cached_tokens")[0], "cache_write_tokens": s("cache_write_tokens")[0],
             "output_tokens": tout, "reasoning_tokens": s("reasoning_tokens")[0],
             "cost_usd": round(sum(c for c in costs if c is not None), 6) if known else "모름",
+            "truncated_calls": sum(1 for c in calls if c.get("truncated")),
             "cost_note": None if known else ("단가가 없는 모델이라 비용을 알 수 없음" if self.price is None else "사용량이 오지 않은 호출이 있어 비용을 확정할 수 없음"),
             "sec": round(sum(c.get("sec") or 0 for c in calls), 3),
         }
@@ -361,7 +387,7 @@ def metered_class(base: type, meter: Meter, overrides: dict) -> type:
             rec = meter.begin(self._requested(), messages, kwargs, self._sent_limit(kwargs))
             try:
                 for chunk in super()._stream(messages, stop=stop, run_manager=run_manager, **kwargs):
-                    meter.observe(rec, chunk.message)
+                    meter.observe(rec, chunk.message, chunk.generation_info)
                     yield chunk
             except BaseException as e:
                 meter.finish(rec, error=type(e).__name__)
@@ -376,7 +402,7 @@ def metered_class(base: type, meter: Meter, overrides: dict) -> type:
                 meter.finish(rec, error=type(e).__name__)
                 raise
             for g in result.generations:
-                meter.observe(rec, g.message)
+                meter.observe(rec, g.message, g.generation_info)
             meter.finish(rec)
             return result
 

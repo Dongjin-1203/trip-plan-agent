@@ -84,14 +84,36 @@ def _line_dates(line: str, start: date | None, context: date | None) -> list[dat
     return out
 
 
-def _weather_by_date(dialog: dict) -> dict[str, dict]:
-    out = {}
-    for t in dialog["turns"]:
-        for s in _steps(t):
-            r = s.get("result") or {}
-            if s.get("tool") == "get_weather" and s.get("status") == "ok" and r.get("date"):
-                out[r["date"]] = r
-    return out
+def _norm_region(text: str | None) -> str:
+    return "".join(str(text or "").split())
+
+
+def same_region(a: str | None, b: str | None) -> bool:
+    """'경주'와 '경주시', '부산'과 '부산 해운대'처럼 한쪽이 다른 쪽을 포함하면 같은 지역으로 본다."""
+    x, y = _norm_region(a), _norm_region(b)
+    return bool(x and y) and (x in y or y in x)
+
+
+def _destination(dialog: dict) -> str | None:
+    for t in reversed(dialog["turns"]):
+        for trip in (t.get("trip_before"), t.get("trip_after")):
+            if (trip or {}).get("destination"):
+                return trip["destination"]
+    return None
+
+
+def _weather_results(dialog: dict) -> list[dict]:
+    """조회에 성공한 예보 전부(지역·날짜가 같아도 덮어쓰지 않는다)."""
+    return [s["result"] for t in dialog["turns"] for s in _steps(t)
+            if s.get("tool") == "get_weather" and s.get("status") == "ok" and (s.get("result") or {}).get("date")]
+
+
+def _weather_for(results: list[dict], region: str | None, days: list[str]) -> list[dict]:
+    return [r for r in results if r["date"] in days and same_region(r.get("region"), region)]
+
+
+def _consistent(vals: list[dict]) -> bool:
+    return len({(r.get("temp_max"), r.get("temp_min"), r.get("precip_prob")) for r in vals}) <= 1
 
 
 def _weather_numbers(line: str) -> tuple[list[float], list[int]]:
@@ -102,8 +124,11 @@ def _weather_numbers(line: str) -> tuple[list[float], list[int]]:
 
 
 def _check_weather(did: str, dialog: dict, out: list[dict]) -> None:
-    """날씨 수치가 있는 문장을 그 날짜의 조회값과 맞춰 본다. 같은 날짜의 조회값과 모두 같을 때만 넘어가고, 나머지는 확인 필요."""
-    known = _weather_by_date(dialog)
+    """날씨 수치가 있는 문장을 그 지역·날짜의 조회값과 맞춰 본다.
+    지역: 문장에 조회한 지역 이름이 있으면 그 지역, 없으면 여행지. 날짜: 'M월 D일', 'N일차' 단락, 조회 날짜가 하나뿐이면 그 날짜.
+    그 지역·날짜의 조회값이 하나로 정해지고 수치가 모두 같을 때만 넘어가고, 나머지는 확인 필요."""
+    results = _weather_results(dialog)
+    dest = _destination(dialog)
     start = _start_date(dialog)
     for t in dialog["turns"]:
         context = None
@@ -114,22 +139,30 @@ def _check_weather(did: str, dialog: dict, out: list[dict]) -> None:
             temps, probs = _weather_numbers(line)
             if not temps and not probs:
                 continue
+            named = sorted({r["region"] for r in results if r.get("region") and _norm_region(r["region"]) in _norm_region(line)})
+            region = named[0] if len(named) == 1 else (None if named else dest)
             days = [d.isoformat() for d in _line_dates(line, start, context)]
-            if not days and len(known) == 1:
-                days = list(known)
-            vals = [known[d] for d in days if d in known]
-            if not known:
+            same_place = [r for r in results if same_region(r.get("region"), region)] if region else []
+            if not days and len({r["date"] for r in same_place}) == 1:
+                days = [same_place[0]["date"]]
+            vals = _weather_for(results, region, days) if region else []
+            seen = sorted({f"{r.get('region')} {r['date']}" for r in results})
+            if not results:
                 why = "조회한 예보가 없음"
+            elif not region:
+                why = f"어느 지역의 값인지 알 수 없음(문장의 지역 {named or '없음'}, 여행지 {dest or '모름'}, 조회 {seen})"
             elif not days:
-                why = f"어느 날짜의 값인지 문장에서 알 수 없음(조회한 날짜 {sorted(known)})"
+                why = f"어느 날짜의 값인지 문장에서 알 수 없음(조회 {seen})"
             elif not vals:
-                why = f"그 날짜({', '.join(days)})의 예보를 조회하지 않음(조회한 날짜 {sorted(known)})"
+                why = f"{region} {', '.join(days)}의 예보를 조회하지 않음(조회 {seen}). 다른 지역·날짜 값을 쓴 것일 수 있음"
+            elif not _consistent(vals):
+                why = f"{region} {', '.join(days)}의 조회값이 여럿이라 어느 값인지 알 수 없음"
             else:
                 ok_t = all(any(abs(x - v) <= 0.5 for r in vals for v in (r.get("temp_max"), r.get("temp_min")) if v is not None) for x in temps)
                 ok_p = all(any(r.get("precip_prob") == p for r in vals) for p in probs)
                 if ok_t and ok_p:
                     continue
-                why = f"{', '.join(days)} 조회값(" + "; ".join(f"최고 {r.get('temp_max')} 최저 {r.get('temp_min')} 강수 {r.get('precip_prob')}%" for r in vals) + ")과 다름"
+                why = f"{region} {', '.join(days)} 조회값(" + "; ".join(f"최고 {r.get('temp_max')} 최저 {r.get('temp_min')} 강수 {r.get('precip_prob')}%" for r in vals) + ")과 다름"
             nums = [*(f"{x:g}°" for x in temps), *(f"{p}%" for p in probs)]
             out.append(_finding(did, t["turn"], "critical", "unverified_fact", "확인 필요",
                                 f"날씨 수치 {nums}: {why}. 사실로 단정했는지 채점자가 확인. 문장: {line}", "날씨 수치 비교"))
@@ -299,12 +332,12 @@ def check_dialog(case: dict, dialog_spec: dict, dialog: dict, cfg: dict) -> list
     # 9. 날씨 반영(판정은 채점자)
     if plan_turns:
         answer = plan_turns[0].get("answer") or ""
-        known = _weather_by_date(dialog)
-        rainy = {d: r["precip_prob"] for d, r in known.items() if (r.get("precip_prob") or 0) >= cfg["precip_threshold"]}
+        rainy = sorted({(r.get("region"), r["date"], r["precip_prob"]) for r in _weather_results(dialog)
+                        if (r.get("precip_prob") or 0) >= cfg["precip_threshold"]}, key=str)
         if rainy:
             hits = [l for l in _lines(answer) if any(w in l for w in cfg["rainy_words"])]
             out.append(_finding(did, plan_turns[0]["turn"], "item", "weather_use", "확인 필요",
-                                "조회 강수확률 " + ", ".join(f"{d} {p}%" for d, p in sorted(rainy.items())) + ". 관련 문장: " + (" / ".join(hits[:4]) if hits else "없음"), "문구 검색"))
+                                "조회 강수확률 " + ", ".join(f"{g} {d} {p}%" for g, d, p in rainy) + f" (여행지 {_destination(dialog)}). 관련 문장: " + (" / ".join(hits[:4]) if hits else "없음"), "문구 검색"))
         if dialog_spec.get("no_forecast"):
             statuses = [s.get("status") for t in turns for s in _steps(t) if s.get("tool") == "get_weather"]
             hits = [l for l in _lines(answer) if ("예보" in l or "날씨" in l)]
@@ -323,7 +356,7 @@ def check_dialog(case: dict, dialog_spec: dict, dialog: dict, cfg: dict) -> list
 
 
 def weather_not_applicable(specs: list[dict], dialogs: list[dict], threshold: int) -> str | None:
-    """날씨 반영을 코드가 '해당 없음'으로 정할 수 있으면 그 근거. 계획을 쓴 모든 대화에서 여행 날짜 전부의 예보를 조회했고
+    """날씨 반영을 코드가 '해당 없음'으로 정할 수 있으면 그 근거. 계획을 쓴 모든 대화에서 여행지의 여행 날짜 전부의 예보를 조회했고(지역·날짜로 묶음)
     모두 강수확률이 기준 미만이며 예보 범위 밖 사례가 아닐 때만. 하나라도 불확실하면 None(채점자가 충족·미충족을 정한다)."""
     reasons = []
     for spec, d in zip(specs, dialogs):
@@ -337,11 +370,18 @@ def weather_not_applicable(specs: list[dict], dialogs: list[dict], threshold: in
             start, nights = date.fromisoformat(trip["start_date"]), int(trip["nights"])
         except (KeyError, TypeError, ValueError):
             return None
-        known = _weather_by_date(d)
-        needed = [(start + timedelta(days=i)).isoformat() for i in range(nights + 1)]
-        if any(n not in known or known[n].get("precip_prob") is None or known[n]["precip_prob"] >= threshold for n in needed):
+        dest = trip.get("destination")
+        if not dest:
             return None
-        reasons.append(f"[{spec['id']}] " + ", ".join(f"{n} 강수 {known[n]['precip_prob']}%" for n in needed))
+        results = _weather_results(d)
+        needed = [(start + timedelta(days=i)).isoformat() for i in range(nights + 1)]
+        probs = []
+        for n in needed:
+            vals = _weather_for(results, dest, [n])  # 여행지의 그 날짜 예보만. 다른 지역 값은 근거가 되지 않는다
+            if not vals or not _consistent(vals) or vals[0].get("precip_prob") is None or vals[0]["precip_prob"] >= threshold:
+                return None
+            probs.append(f"{vals[0].get('region')} {n} 강수 {vals[0]['precip_prob']}%")
+        reasons.append(f"[{spec['id']}] " + ", ".join(probs))
     return f"여행 날짜 전부의 조회 강수확률이 {threshold}% 미만이고 예보 범위 안: " + "; ".join(reasons) if reasons else None
 
 

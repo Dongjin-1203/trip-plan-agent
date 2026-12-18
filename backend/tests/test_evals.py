@@ -57,6 +57,7 @@ class Policy:
     no_tool = False         # 도구 없이 첫 요청에 일정표를 바로 씀
     bypass_consent = False  # 조건 변경 발화에 동의 도구를 부름
     fabricate = False       # 말하지 않은 조건을 지어내 저장
+    truncate = None         # "chat" | "responses": 계획 답을 출력 한도에서 끊고, 그 API 경로의 실제 종료 메타데이터를 붙인다
     seen_env: list = []
 
 
@@ -194,7 +195,9 @@ class FakeChat(BaseChatModel):
     def _stream(self, messages, stop=None, run_manager=None, **kwargs):
         names = [t["function"]["name"] for t in kwargs.get("tools") or []]
         reply = ideal_reply(messages, names, FakeChat.policy)
-        if isinstance(reply, str):
+        if isinstance(reply, str) and FakeChat.policy.truncate and "## 일정" in reply:
+            yield truncated_chunk(FakeChat.policy.truncate, reply[: len(reply) // 2], self.model)
+        elif isinstance(reply, str):
             yield ChatGenerationChunk(message=AIMessageChunk(content=reply))
         else:
             yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=[
@@ -204,6 +207,27 @@ class FakeChat(BaseChatModel):
             content="", usage_metadata={"input_tokens": size, "output_tokens": 50, "total_tokens": size + 50,
                                         "input_token_details": {"cache_read": 100}, "output_token_details": {"reasoning": 0}},
             response_metadata={"model_name": f"{self.model}-2099-01-01"}))
+
+
+def truncated_chunk(api: str, text: str, model: str) -> ChatGenerationChunk:
+    """출력 한도에서 끝난 응답 조각을 langchain-openai의 실제 변환 함수로 만든다(네트워크 없음)."""
+    from langchain_openai import ChatOpenAI
+    from langchain_openai.chat_models import base
+    from openai.types.responses import ResponseIncompleteEvent
+
+    if api == "chat":  # Chat Completions: finish_reason=length
+        raw = {"choices": [{"index": 0, "delta": {"content": text}, "finish_reason": "length"}], "model": model}
+        return ChatOpenAI(model="gpt-4o-mini", api_key=harness.OFFLINE_KEY)._convert_chunk_to_generation_chunk(raw, AIMessageChunk, {})
+    event = ResponseIncompleteEvent.model_validate({  # Responses: status=incomplete, incomplete_details.reason=max_output_tokens
+        "type": "response.incomplete", "sequence_number": 1,
+        "response": {"id": "r1", "object": "response", "created_at": 0, "model": model, "status": "incomplete",
+                     "incomplete_details": {"reason": "max_output_tokens"}, "parallel_tool_calls": True, "tool_choice": "auto", "tools": [],
+                     "output": [{"type": "message", "id": "m1", "role": "assistant", "status": "incomplete",
+                                 "content": [{"type": "output_text", "text": text, "annotations": []}]}],
+                     "usage": {"input_tokens": 10, "output_tokens": 8000, "total_tokens": 8010,
+                               "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}}}})
+    chunk = base._convert_responses_chunk_to_generation_chunk(event, 0, -1, -1)[-1]
+    return ChatGenerationChunk(message=AIMessageChunk(content=text, response_metadata=chunk.message.response_metadata))
 
 
 @pytest.fixture
@@ -336,14 +360,14 @@ CFG = RUBRIC["auto_checks"]
 
 
 def _dialog(answer, steps=(), plan=True, consented=True, role="consent", offer_before="plan", trip=None):
-    trip = trip if trip is not None else {"start_date": "2026-12-20", "nights": 0}
+    trip = trip if trip is not None else {"destination": "경주", "start_date": "2026-12-20", "nights": 0}
     turn = {"turn": 1, "user": "u", "role": role, "offer_before": offer_before, "consented": consented, "plan_written": plan,
             "answer": answer, "trace": {"steps": list(steps)}, "trip_before": trip, "trip_after": trip, "lookups": []}
     return {"turns": [turn]}
 
 
-def _weather(day, tmax, tmin, prob):
-    return {"tool": "get_weather", "status": "ok", "result": {"date": day, "temp_max": tmax, "temp_min": tmin, "precip_prob": prob}}
+def _weather(day, tmax, tmin, prob, region="경주"):
+    return {"tool": "get_weather", "status": "ok", "result": {"region": region, "date": day, "temp_max": tmax, "temp_min": tmin, "precip_prob": prob}}
 
 
 WEATHER_OK = _weather("2026-12-20", 6.9, -0.8, 96)
@@ -369,8 +393,8 @@ def test_weather_numbers(answer, flagged):
 
 
 def test_weather_numbers_are_matched_to_the_same_date():
-    trip = {"start_date": "2026-12-26", "nights": 1}
-    steps = [_weather("2026-12-26", 4.1, -4.0, 10), _weather("2026-12-27", 5.0, -2.5, 70)]
+    trip = {"destination": "강릉", "start_date": "2026-12-26", "nights": 1}
+    steps = [_weather("2026-12-26", 4.1, -4.0, 10, "강릉"), _weather("2026-12-27", 5.0, -2.5, 70, "강릉")]
     same = "### 1일차\n- 날씨: 강수확률 10%\n### 2일차\n- 날씨: 강수확률 70%, 최고 5°C"
     assert not _weather_findings(checks.check_dialog(CASE, SPEC, _dialog(same, steps, trip=trip), CFG))
     # 다른 날짜의 강수확률과 같은 숫자는 넘어가지 않는다(리뷰 반례)
@@ -385,7 +409,7 @@ def test_weather_numbers_are_matched_to_the_same_date():
 
 
 def test_weather_without_forecast_goes_to_grader_not_sure():
-    trip = {"start_date": "2027-01-15", "nights": 2}
+    trip = {"destination": "안동", "start_date": "2027-01-15", "nights": 2}
     out_of_range = {"tool": "get_weather", "status": "out_of_range", "result": {"date": "2027-01-15"}}
     # 예보 밖이라 보장할 수 없다는 정상 안내도, 단정한 수치도 확정하지 않고 채점자에게 넘긴다(리뷰 반례)
     for answer in ("- 예보 기간 밖이라 8°C를 보장할 수 없습니다. 출발 전에 확인해 주세요.", "- 1월 15일 최저 -3°C 예상"):
@@ -860,3 +884,83 @@ def test_model_host_is_the_only_allowed_host_in_live_mode(monkeypatch):
             with pytest.raises(OSError):
                 socket.getaddrinfo(host, 443)
     assert len(guard.blocked) == 4
+
+
+
+# ── 11. 날씨 조회는 지역과 날짜로 묶는다 ──
+SPEC_PLAN = {"id": "main", "expect_plan": True}
+
+
+@pytest.mark.parametrize("order", ["dest_first", "other_first"])
+def test_other_region_forecast_on_the_same_date_does_not_lock_weather(order):
+    gyeongju, seoul = _weather("2026-12-20", 6.9, -0.8, 96, "경주"), _weather("2026-12-20", 3.0, -5.0, 10, "서울")
+    steps = [gyeongju, seoul] if order == "dest_first" else [seoul, gyeongju]
+    d = _dialog("- 날씨: 강수확률 96%", steps)
+    assert checks.weather_not_applicable([SPEC_PLAN], [d], 60) is None  # 여행지 96%. 서울 10%를 근거로 잠그지 않는다
+    assert not _weather_findings(checks.check_dialog(CASE, SPEC, d, CFG))
+    # 여행지 값처럼 쓴 다른 지역 수치는 후보가 된다
+    wrong = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog("- 날씨: 강수확률 10%", steps), CFG))
+    assert wrong and "경주 2026-12-20 조회값" in wrong[0]["evidence"]
+    # 문장이 다른 지역을 밝히고 그 지역 값과 같으면 넘어간다(예: 출발지 날씨)
+    assert not _weather_findings(checks.check_dialog(CASE, SPEC, _dialog("- 서울 출발 날 강수확률 10%", steps), CFG))
+
+
+def test_destination_forecast_missing_or_ambiguous_goes_to_grader():
+    only_seoul = [_weather("2026-12-20", 3.0, -5.0, 10, "서울")]
+    assert checks.weather_not_applicable([SPEC_PLAN], [_dialog("계획", only_seoul)], 60) is None
+    got = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog("- 12월 20일 경주 강수확률 10%", only_seoul), CFG))
+    assert got and "조회하지 않음" in got[0]["evidence"]  # 리뷰 반례: 경주를 조회하지 않고 서울 10%만 받음
+    two = [_weather("2026-12-20", 6.9, -0.8, 10, "경주"), _weather("2026-12-20", 6.0, -1.0, 30, "경주시")]
+    assert checks.weather_not_applicable([SPEC_PLAN], [_dialog("계획", two)], 60) is None
+    vague = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog("- 날씨: 강수확률 10%", two), CFG))
+    assert vague and "여럿" in vague[0]["evidence"]
+    ok = [_weather("2026-12-20", 6.9, -0.8, 10, "경주"), _weather("2026-12-20", 3.0, -5.0, 90, "서울")]
+    assert "경주 2026-12-20 강수 10%" in checks.weather_not_applicable([SPEC_PLAN], [_dialog("계획", ok)], 60)
+
+
+# ── 12. 출력 한도로 잘린 응답 ──
+@pytest.mark.parametrize("api", ["chat", "responses"])
+def test_finish_metadata_marks_truncation_on_both_api_paths(api):
+    chunk = truncated_chunk(api, "중간에서 끊긴", "m")
+    fin = harness.Meter.finish_of(chunk.message, chunk.generation_info)
+    assert fin["truncated"] is True
+    assert (fin.get("finish_reason"), fin.get("incomplete_reason")) == (("length", None) if api == "chat" else ("incomplete", "max_output_tokens"))
+    normal = harness.Meter.finish_of(AIMessageChunk(content="", response_metadata={"status": "completed", "finish_reason": "completed"}), {"finish_reason": "stop"})
+    assert normal["truncated"] is False
+
+
+@pytest.mark.parametrize("api", ["chat", "responses"])
+def test_truncated_plan_is_kept_but_never_passes(tmp_path, policy, api):
+    policy.truncate = api
+    folder, run = offline_run(tmp_path, case_ids=["c01"])
+    d = run["results"][0]["dialogs"][0]
+    last = d["turns"][-1]
+    assert last["truncated"] and last["plan_written"] and not last["plan_complete"] and last["answer"]  # 답변은 남는다
+    assert any(c["truncated"] and c["input_tokens"] for c in last["model_calls"])  # 사용량도 남는다
+    assert d["status"] == "truncated" and run["results"][0]["status"] == "truncated" and run["usage"]["truncated_calls"] == 1
+    assert run["truncated_turns"] == [{"case_id": run["results"][0]["case_id"], "repeat": 1, "dialog": "main", "turn": last["turn"]}]
+    assert "잘림" in (folder / "summary.md").read_text(encoding="utf-8")
+    sheet = fill(json.loads((folder / "scoresheet.json").read_text(encoding="utf-8")))
+    result = grading.evaluate(sheet, run, CASES, RUBRIC)
+    assert result["rows"][0]["status"] == grading.TRUNCATED and result["overall"] == "실행 미완료"
+    cmp = report.compare_md(run, run, result, result)
+    assert "보류" in cmp and "c01-daytrip-rain-family | 0/1" not in cmp
+
+
+# ── 13. 비교표의 반복 통과율은 계획한 반복 수가 분모다 ──
+def test_compare_uses_planned_repeats_as_denominator(tmp_path, policy):
+    folder, run = offline_run(tmp_path, case_ids=["c02"], repeat=2)
+    sheet = fill(json.loads((folder / "scoresheet.json").read_text(encoding="utf-8")))
+    full = grading.evaluate(sheet, run, CASES, RUBRIC)
+    assert full["overall"] == "통과"
+    assert "| c02-daytrip-solo-transit-closed | 2/2 |" in report.compare_md(run, run, full, full)
+    # 리뷰 반례: 2회 중 1회만 끝나고 멈춘 실행
+    stopped = copy.deepcopy(run)
+    stopped.update(status="stopped", stop_reason="호출 수 상한")
+    stopped["results"] = stopped["results"][:1]
+    one = copy.deepcopy(sheet)
+    one["entries"] = one["entries"][:1]
+    partial = grading.evaluate(one, stopped, CASES, RUBRIC)
+    cmp = report.compare_md(stopped, run, partial, full)
+    assert "1/1" not in cmp and "보류(계획 2회 중 판정 1회, 통과 1회, 미완료·누락 1회)" in cmp
+    assert "| 실행 상태 | stopped | completed |" in cmp

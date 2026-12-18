@@ -5,6 +5,7 @@
   해당 없음은 사례 파일이나 코드가 항목의 na_rule에 맞을 때만 미리 채우고, 채점자는 쓰지 않는다.
 - critical의 '확인 필요' 칸에 decision(오류/오류 아님)과 reason을 채운다. '확정'은 이미 오류로 들어가 있다.
 - 자동 검사가 못 찾은 중대 오류는 extra_critical에 {key, evidence}로 더한다.
+출력 한도로 잘린 응답이 있는 칸은 '실행 미완료(출력 한도로 잘림)'이다.
 통과로 세는 것은 실행이 끝났고(completed), 선택한 사례 × 반복의 칸이 빠짐·겹침 없이 모두 있고, 모든 칸이 채워진 경우뿐이다."""
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from evals import checks, harness
 SHEET_SCHEMA = "us05-eval-scores/1"
 DECISIONS = ("오류", "오류 아님")
 NA_RULES = ("never", "case", "case_or_low_precip")
+TRUNCATED = "실행 미완료(출력 한도로 잘림)"
 
 
 def _rubric_hash() -> str:
@@ -171,7 +173,9 @@ def evaluate(sheet: dict, run: dict, cases_doc: dict, rubric: dict) -> dict:
                 crit_count += 1
         items = e.get("items") or {}
         unmet = [k for k in base["items"] if (items.get(k) or {}).get("verdict") == "미충족"]
-        if base["run_status"] != "completed":
+        if base["run_status"] == "truncated":
+            status = TRUNCATED  # 평가 전용 출력 한도로 잘린 응답이 있다. 답변은 남기지만 통과로 세지 않는다
+        elif base["run_status"] != "completed":
             status = "실행 미완료"
         elif problems:
             status = "채점 미완료"
@@ -180,7 +184,7 @@ def evaluate(sheet: dict, run: dict, cases_doc: dict, rubric: dict) -> dict:
         rows.append({"case_id": key[0], "repeat": key[1], "status": status, "pass": status == "통과",
                      "critical": crit_count, "unmet": len(unmet), "unmet_items": unmet, "problems": problems})
     errors += [f"채점 파일에 빠진 칸: {k}" for k in fresh_by_id if k not in seen]
-    if run_errors or any(r["status"] == "실행 미완료" for r in rows):
+    if run_errors or any(r["status"].startswith("실행 미완료") for r in rows):
         overall = "실행 미완료"
     elif errors or not rows or any(r["status"] == "채점 미완료" for r in rows):
         overall = "채점 미완료"

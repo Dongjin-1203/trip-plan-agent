@@ -19,7 +19,8 @@ def case_rows(run: dict) -> list[dict]:
         rows.append({
             "case_id": res["case_id"], "repeat": res["repeat"], "status": res["status"],
             "turns": sum(len(d["turns"]) for d in res["dialogs"]),
-            "plan": sum(1 for d in res["dialogs"] for t in d["turns"] if t.get("plan_written")),
+            "plan": sum(1 for d in res["dialogs"] for t in d["turns"] if t.get("plan_written") and not t.get("truncated")),
+            "truncated": sum(1 for d in res["dialogs"] for t in d["turns"] if t.get("truncated")),
             "crit_sure": _count(f, "critical", "확정"), "crit_check": _count(f, "critical", "확인 필요"),
             "item_sure": _count(f, "item", "확정"), "item_check": _count(f, "item", "확인 필요"),
             "unprepared": sum(d.get("unprepared_lookups", 0) for d in res["dialogs"]),
@@ -48,6 +49,9 @@ def summary_md(run: dict) -> str:
         + (f" ({u['cost_note']})" if u.get("cost_note") else "") + f" · 걸린 시간 {run.get('elapsed_sec')}초",
         f"- 자료 버전: " + ", ".join(f"{k} {v['version']}({v['sha256'][:8]})" for k, v in run["data"].items()),
     ]
+    if run.get("truncated_turns"):
+        lines.append(f"- ⚠ 출력 한도로 잘린 응답 {len(run['truncated_turns'])}건: 그 칸은 통과로 세지 않는다(실행 미완료). "
+                     + ", ".join(f"{x['case_id']} 반복 {x['repeat']} {x['dialog']} 턴 {x['turn']}" for x in run["truncated_turns"][:5]))
     if run.get("network_blocked"):
         lines.append(f"- ⚠ 막은 네트워크 접근: {', '.join(run['network_blocked'][:5])}")
     lines += [
@@ -59,7 +63,8 @@ def summary_md(run: dict) -> str:
     ]
     for r in case_rows(run):
         warn = f"⚠ {r['unprepared']}" if r["unprepared"] else "0"
-        lines.append(f"| {r['case_id']} | {r['repeat']} | {r['status']} | {r['turns']} | {r['plan']} | {r['crit_sure']} | {r['crit_check']} | "
+        status = r["status"] + (f" ⚠ 잘림 {r['truncated']}" if r["truncated"] else "")
+        lines.append(f"| {r['case_id']} | {r['repeat']} | {status} | {r['turns']} | {r['plan']} | {r['crit_sure']} | {r['crit_check']} | "
                      f"{r['item_sure']} | {r['item_check']} | {warn} | {r['calls']} | {r['tokens'][0]}/{r['tokens'][1]} | {_cost(r['cost'])} | {r['sec']} |")
     lines += ["", "## 자동 검사 내용", ""]
     for res in run["results"]:
@@ -97,11 +102,21 @@ def compare_md(a: dict, b: dict, score_a: dict | None = None, score_b: dict | No
             cur["calls"] += r["calls"]
             cur["cost"] = cur["cost"] + r["cost"] if isinstance(cur["cost"], float) and isinstance(r["cost"], (int, float)) else "모름"
             cur["sec"] += r["sec"]
-        for r in (score or {}).get("rows", []):
-            cur = rows.get(r["case_id"])
-            if cur is not None:
-                cur["pass"] = f"{sum(1 for x in score['rows'] if x['case_id'] == r['case_id'] and x['pass'])}/{sum(1 for x in score['rows'] if x['case_id'] == r['case_id'])}"
-                cur["unmet"] = max(cur["unmet"] or 0, r["unmet"])
+        # 반복 통과율의 분모는 계획한 반복 수다. 판정이 난(통과·불통과) 반복만 세고, 실행·채점이 끝나지 않았으면 보류한다.
+        planned = run["settings"].get("repeat") or 0
+        decided_overall = (score or {}).get("overall") in ("통과", "불통과")
+        for cid in run["settings"].get("cases") or []:
+            rows.setdefault(cid, {"n": 0, "crit_sure": 0, "crit_check": 0, "calls": 0, "cost": 0.0, "sec": 0.0, "pass": None, "unmet": None})
+        if not score:
+            return rows
+        for cid, cur in rows.items():
+            decided = [x for x in score.get("rows", []) if x["case_id"] == cid and x["status"] in ("통과", "불통과")]
+            passed = sum(1 for x in decided if x["pass"])
+            if decided_overall and len(decided) == planned:
+                cur["pass"] = f"{passed}/{planned}"
+            else:
+                cur["pass"] = f"보류(계획 {planned}회 중 판정 {len(decided)}회, 통과 {passed}회, 미완료·누락 {planned - len(decided)}회)"
+            cur["unmet"] = max([x["unmet"] for x in decided], default=None)
         return rows
 
     ra, rb = per_case(a, score_a), per_case(b, score_b)
@@ -111,7 +126,8 @@ def compare_md(a: dict, b: dict, score_a: dict | None = None, score_b: dict | No
         f"| 실행 | {a['run_id']} | {b['run_id']} |",
         f"| 코드 | {a['code'].get('commit')}{' (미커밋 변경)' if a['code'].get('dirty') else ''} | {b['code'].get('commit')}{' (미커밋 변경)' if b['code'].get('dirty') else ''} |",
         f"| 모델(요청/응답) | {a['model']['requested']} / {', '.join(a['model'].get('response_models') or []) or '-'} | {b['model']['requested']} / {', '.join(b['model'].get('response_models') or []) or '-'} |",
-        f"| 반복 | {a['settings']['repeat']} | {b['settings']['repeat']} |",
+        f"| 반복(계획) | {a['settings']['repeat']} | {b['settings']['repeat']} |",
+        f"| 실행 상태 | {a.get('status')} | {b.get('status')} |",
         f"| 자료 해시(cases/fixtures/rubric) | {'/'.join(a['data'][k]['sha256'][:8] for k in ('cases', 'fixtures', 'rubric'))} | {'/'.join(b['data'][k]['sha256'][:8] for k in ('cases', 'fixtures', 'rubric'))} |",
         f"| 채점 종합 | {(score_a or {}).get('overall', '채점 전')} | {(score_b or {}).get('overall', '채점 전')} |",
         f"| 계산 비용 | {_cost((a.get('usage') or {}).get('cost_usd'))} | {_cost((b.get('usage') or {}).get('cost_usd'))} |",
@@ -119,7 +135,7 @@ def compare_md(a: dict, b: dict, score_a: dict | None = None, score_b: dict | No
     ]
     if any(a["data"][k]["sha256"] != b["data"][k]["sha256"] for k in ("cases", "fixtures", "rubric")):
         lines += ["⚠ 사례·고정 자료·채점표 중 바뀐 것이 있어 같은 조건의 비교가 아니다.", ""]
-    lines += ["| 사례 | A 통과(반복) | B 통과(반복) | A 최대 미충족 | B 최대 미충족 | A 중대 오류 확정/확인 필요 | B 중대 오류 확정/확인 필요 | A 호출 | B 호출 | A 비용 | B 비용 |",
+    lines += ["| 사례 | A 통과/계획 반복 | B 통과/계획 반복 | A 최대 미충족 | B 최대 미충족 | A 중대 오류 확정/확인 필요 | B 중대 오류 확정/확인 필요 | A 호출 | B 호출 | A 비용 | B 비용 |",
               "|---|---|---|---|---|---|---|---|---|---|---|"]
     for k in sorted(set(ra) | set(rb)):
         x, y = ra.get(k, {}), rb.get(k, {})

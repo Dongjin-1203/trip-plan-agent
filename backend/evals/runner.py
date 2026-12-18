@@ -135,11 +135,17 @@ def run_dialog(env, fixtures: harness.Fixtures, meter: harness.Meter, case: dict
             "trip_before": {k: v for k, v in trip_before.items() if k != "reset"},
             "trip_after": {k: v for k, v in trip_after.items() if k != "reset"},
             "answer": (final or {}).get("answer"), "offer_after": (final or {}).get("offer") if final else None,
-            "plan_written": _plan_written(trace), "trace": trace, "statuses": statuses,
+            "plan_written": _plan_written(trace), "trace": trace, "statuses": statuses, "truncated": False,
             "model_calls": [{k: v for k, v in c.items() if k not in ("case_id", "dialog_id", "repeat", "turn")} for c in meter.calls[calls_before:]],
             "lookups": fixtures.take_log(), "sec": round(time.perf_counter() - t0, 3), "error": error,
         }
+        turn["truncated"] = any(c.get("truncated") for c in turn["model_calls"])
+        turn["plan_complete"] = turn["plan_written"] and not turn["truncated"]
         turns.append(turn)
+        if turn["truncated"]:  # 평가 전용 출력 한도로 잘렸다. 답변과 사용량은 남기고, 정상 완료와 구분해 대화를 멈춘다
+            result.update(status="truncated", error_turn=n, end_reason="출력 한도로 응답이 잘림",
+                          error=error or "출력 토큰 한도에서 응답이 끝남(Chat Completions finish_reason=length 또는 Responses incomplete/max_output_tokens)")
+            break
         if error:
             result.update(status="stopped" if meter.stopped else "error", error=meter.stopped or error, error_turn=n,
                           end_reason="상한 도달" if meter.stopped else "실행 오류")
@@ -224,7 +230,7 @@ def run(*, model: str, repeat: int = 1, case_ids: list[str] | None = None, live:
                     for spec in case["dialogs"]:
                         d = run_dialog(env, fixtures, meter, case, spec, r)
                         entry["dialogs"].append(d)
-                        if d["status"] != "completed":
+                        if d["status"] != "completed" and entry["status"] in ("completed", "truncated"):
                             entry["status"] = d["status"]
                         if meter.stopped:
                             break
@@ -260,3 +266,5 @@ def _finish(record: dict, meter: harness.Meter, started: float) -> None:
     record["model"]["response_models"] = sorted({c["response_model"] for c in meter.calls if c.get("response_model")})
     record["model"]["constructed_with"] = sorted({i["model"] for i in meter.inits if i.get("model")})
     record["elapsed_sec"] = round(time.perf_counter() - started, 3)
+    record["truncated_turns"] = [{"case_id": r["case_id"], "repeat": r["repeat"], "dialog": d["dialog_id"], "turn": t["turn"]}
+                                 for r in record["results"] for d in r["dialogs"] for t in d["turns"] if t.get("truncated")]
