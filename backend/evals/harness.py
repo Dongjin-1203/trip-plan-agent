@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import socket
 import threading
@@ -128,16 +129,21 @@ class Fixtures:
         raise requests.ConnectionError("eval fixture: forecast not prepared")
 
     # 마이리얼트립 JSON-RPC(stays._rpc 자리)
+    STAY_KEYS = ("checkIn", "checkOut", "adultCount", "childCount", "isDomestic")
+
     def stays_rpc(self, method: str, params: dict) -> dict:
+        """준비한 지역·숙박일·인원·국내 여부가 모두 맞을 때만 후보를 돌려준다. 하나라도 다르면 결과 없음으로 돌려주고 준비되지 않은 조회로 남긴다."""
         args = params.get("arguments", {})
-        req = {k: args.get(k) for k in ("keyword", "checkIn", "checkOut", "adultCount", "childCount", "isDomestic")}
+        req = {k: args.get(k) for k in ("keyword", *self.STAY_KEYS)}
         region = self._region_by_name(str(args.get("keyword", "")))
         key = region and next((k for k in self.data["stays"] if k in region["names"]), None)
-        if not key:
+        entry = self.data["stays"].get(key) if key else None
+        want = {k: args.get(k) for k in self.STAY_KEYS}
+        if entry is None or not any(want == {k: p.get(k) for k in self.STAY_KEYS} for p in entry["prepared"]):
             self._record("stays", req, False)
             return {"structuredContent": {"stays": []}, "isError": False}
         self._record("stays", req, True, key)
-        return {"structuredContent": {"stays": [dict(s) for s in self.data["stays"][key]]}, "isError": False}
+        return {"structuredContent": {"stays": [dict(s) for s in entry["items"]]}, "isError": False}
 
     # 웹 검색(place_info._web_search 자리). 반환: (모델 글, 출처, 검색 호출 수, 검색했는지)
     def web_search(self, name: str, address: str, kind: str):
@@ -203,13 +209,43 @@ class LimitReached(Exception):
     """호출 수·비용 상한에 닿아 실행을 멈춘다."""
 
 
-class Meter:
-    """채팅 모델 호출을 세고 사용량·계산 비용을 기록한다. 호출 전에 상한을 검사해 넘을 것 같으면 호출하지 않는다."""
+def output_limit(model: str, pricing: dict) -> int:
+    """평가 요청에 보내는 출력 토큰 한도. 호출 전 비용 검사와 예상치 표의 최악 비용도 이 값을 쓴다."""
+    price = pricing["models"].get(model)
+    if price and price.get("eval_max_output_tokens"):
+        return int(price["eval_max_output_tokens"])
+    return int(pricing["estimate_assumptions"]["default_eval_max_output_tokens"])
 
-    def __init__(self, price: dict | None, max_calls: int, max_cost: float | None, unit: int = 1_000_000):
+
+def worst_call_usd(price: dict | None, input_tokens: int, output_tokens: int, unit: int) -> float | None:
+    """호출 한 번이 최대로 쓸 수 있는 계산 비용. 입력은 캐시 쓰기와 일반 입력 중 비싼 단가로 본다. 단가를 모르면 None."""
+    if price is None:
+        return None
+    in_price = max(price["input"], price.get("cache_write") or 0)
+    return (input_tokens * in_price + output_tokens * price["output"]) / unit
+
+
+def check_limits(max_calls, max_cost) -> None:
+    """상한 값 검사. 호출 수는 1 이상의 정수, 비용은 없음(단가 모름) 또는 0보다 큰 유한한 수만 받는다."""
+    if isinstance(max_calls, bool) or not isinstance(max_calls, int) or max_calls < 1:
+        raise ValueError(f"호출 수 상한은 1 이상의 정수여야 합니다(받은 값: {max_calls!r}).")
+    if max_cost is not None:
+        if isinstance(max_cost, bool) or not isinstance(max_cost, (int, float)) or not math.isfinite(max_cost) or max_cost <= 0:
+            raise ValueError(f"비용 상한은 0보다 큰 유한한 수여야 합니다(받은 값: {max_cost!r}).")
+
+
+class Meter:
+    """채팅 모델 호출을 세고 사용량·계산 비용을 기록한다. 호출 전에 상한을 검사해 넘을 것 같으면 호출하지 않는다.
+    이번 호출의 최대 비용 = 입력 바이트 수(토큰 수 이상) × 입력 단가 + 요청에 보낸 출력 한도 × 출력 단가."""
+
+    def __init__(self, price: dict | None, max_calls: int, max_cost: float | None, max_output_tokens: int, unit: int = 1_000_000):
+        check_limits(max_calls, max_cost)
+        if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens < 1:
+            raise ValueError(f"출력 토큰 한도는 1 이상의 정수여야 합니다(받은 값: {max_output_tokens!r}).")
         self.price = price
         self.max_calls = max_calls
         self.max_cost = max_cost
+        self.max_output_tokens = max_output_tokens
         self.unit = unit
         self.calls: list[dict] = []
         self.inits: list[dict] = []
@@ -218,7 +254,7 @@ class Meter:
         self._lock = threading.Lock()
 
     def note_init(self, kwargs: dict) -> None:
-        self.inits.append({k: kwargs.get(k) for k in ("model", "timeout", "max_retries")})
+        self.inits.append({k: kwargs.get(k) for k in ("model", "timeout", "max_retries", "max_tokens")})
 
     def _call_cost(self, rec: dict) -> float | None:
         p = self.price
@@ -231,11 +267,7 @@ class Meter:
         return (plain * p["input"] + cached * p["cached_input"] + written * write_price + rec["output_tokens"] * p["output"]) / self.unit
 
     def worst_next(self, input_bytes: int) -> float | None:
-        p = self.price
-        if p is None:
-            return None
-        in_price = max(p["input"], p.get("cache_write") or 0)
-        return (input_bytes * in_price + p["max_output_tokens"] * p["output"]) / self.unit
+        return worst_call_usd(self.price, input_bytes, self.max_output_tokens, self.unit)
 
     def spent(self) -> float | None:
         if self.price is None:
@@ -245,11 +277,14 @@ class Meter:
             total += c["cost_usd"] if c.get("cost_usd") is not None else (c.get("worst_usd") or 0.0)
         return total
 
-    def begin(self, requested_model: str | None, messages, kwargs: dict) -> dict:
+    def begin(self, requested_model: str | None, messages, kwargs: dict, sent_limit=None) -> dict:
         size = sum(len(str(m.content).encode("utf-8")) + len(json.dumps(getattr(m, "tool_calls", None) or [], ensure_ascii=False, default=str).encode("utf-8")) + 16 for m in messages)
         size += len(json.dumps(kwargs.get("tools") or [], ensure_ascii=False, default=str).encode("utf-8"))
         with self._lock:
             if self.stopped:
+                raise LimitReached(self.stopped)
+            if sent_limit != self.max_output_tokens:  # 요청에 실제로 실리는 한도가 비용 검사의 가정과 다르면 부르지 않는다
+                self.stopped = f"요청의 출력 토큰 한도({sent_limit})가 비용 검사의 가정({self.max_output_tokens})과 달라 호출 전에 멈춤"
                 raise LimitReached(self.stopped)
             if len(self.calls) >= self.max_calls:
                 self.stopped = f"호출 수 상한({self.max_calls}회)에 닿아 멈춤"
@@ -259,7 +294,7 @@ class Meter:
                 self.stopped = f"비용 상한(${self.max_cost})을 넘을 수 있어 호출 전에 멈춤(다음 호출 최대 ${worst:.4f})"
                 raise LimitReached(self.stopped)
             rec = {"n": len(self.calls) + 1, **self.context, "requested_model": requested_model, "response_model": None,
-                   "input_bytes": size, "worst_usd": worst, "input_tokens": None, "cached_tokens": None, "cache_write_tokens": None,
+                   "input_bytes": size, "max_output_tokens": sent_limit, "worst_usd": worst, "input_tokens": None, "cached_tokens": None, "cache_write_tokens": None,
                    "output_tokens": None, "reasoning_tokens": None, "cost_usd": None, "sec": None, "error": None, "_t": time.perf_counter()}
             self.calls.append(rec)
             return rec
@@ -315,8 +350,15 @@ def metered_class(base: type, meter: Meter, overrides: dict) -> type:
         def _requested(self):
             return getattr(self, "model_name", None) or getattr(self, "model", None)
 
+        def _sent_limit(self, kwargs):
+            # 호출 인자가 생성자 값을 덮어쓸 수 있으므로 둘 다 본다(제품 코드는 어느 쪽도 넣지 않는다)
+            for key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+                if kwargs.get(key) is not None:
+                    return kwargs[key]
+            return getattr(self, "max_tokens", None)
+
         def _stream(self, messages, stop=None, run_manager=None, **kwargs):
-            rec = meter.begin(self._requested(), messages, kwargs)
+            rec = meter.begin(self._requested(), messages, kwargs, self._sent_limit(kwargs))
             try:
                 for chunk in super()._stream(messages, stop=stop, run_manager=run_manager, **kwargs):
                     meter.observe(rec, chunk.message)
@@ -327,7 +369,7 @@ def metered_class(base: type, meter: Meter, overrides: dict) -> type:
             meter.finish(rec)
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-            rec = meter.begin(self._requested(), messages, kwargs)
+            rec = meter.begin(self._requested(), messages, kwargs, self._sent_limit(kwargs))
             try:
                 result = super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
             except BaseException as e:

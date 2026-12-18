@@ -57,16 +57,18 @@ def estimate(model: str, case_ids: list[str] | None = None, repeat: int = 1) -> 
     def cost(i, o):
         return None if price is None else round((i * price["input"] + o * price["output"]) / pricing["unit_tokens"], 4)
 
-    w = a["worst_tokens_per_call"]
+    w_in, w_out = a["worst_input_tokens_per_call"], harness.output_limit(model, pricing)
+    worst_one = harness.worst_call_usd(price, w_in, w_out, pricing["unit_tokens"])
     return {
         "model": model, "repeat": repeat, "price": price, "static_chars": base,
         "expected": {"calls": calls, "input_tokens": tin, "output_tokens": tout, "cost_usd": cost(tin, tout)},
-        "worst": {"calls": worst_calls, "input_tokens": worst_calls * w["input"], "output_tokens": worst_calls * w["output"],
-                  "cost_usd": cost(worst_calls * w["input"], worst_calls * w["output"])},
+        "worst": {"calls": worst_calls, "input_tokens": worst_calls * w_in, "output_tokens": worst_calls * w_out,
+                  "max_output_tokens_per_call": w_out,
+                  "cost_usd": None if worst_one is None else round(worst_calls * worst_one, 4)},
         "per_case": per_case,
         "assumptions": [
             f"예상: cases.json의 calls_per_turn(턴마다 예상 모델 호출 수)과 pricing.json의 글자·토큰 어림(글자당 {tpc}토큰, 도구 결과 1건 {a['tool_result_chars']}자, 계획 답 {a['answer_chars']['plan']}자). 캐시 할인은 넣지 않았다(실제보다 크게 잡힘).",
-            f"최악: 모든 턴이 최대 턴 수(max_turns)까지 가고 턴마다 계획 작성 한도({PLAN_MODEL_CALLS}회)를 다 쓰며, 호출마다 입력 {w['input']}·출력 {w['output']} 토큰.",
+            f"최악: 모든 턴이 최대 턴 수(max_turns)까지 가고 턴마다 계획 작성 한도({PLAN_MODEL_CALLS}회)를 다 쓰며, 호출마다 입력 {w_in}토큰과 요청에 보내는 출력 한도 {w_out}토큰을 다 쓴다(입력은 캐시 쓰기·일반 입력 중 비싼 단가). 호출 전 비용 검사와 같은 식이다.",
             "실제 실행은 --max-calls와 --max-cost(호출 전 그 호출의 최대 비용까지 더해 검사) 상한에서 멈추므로 비용이 이 상한을 넘지 않는다.",
             "웹 검색·카카오·날씨·숙소는 고정 자료라 호출 비용이 없다.",
         ],

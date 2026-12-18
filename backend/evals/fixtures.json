@@ -5,7 +5,7 @@
   "_eval_fictional=true인 장소와 모든 숙소는 존재하지 않는 가상의 이름이다(모델에 '가상'이라는 말이 보이지 않게 이름에는 붙이지 않았다). 이름이 실제인 관광지도 주소·시간·휴무 값은 가상이다.",
   "여기에 없는 지역·종류·장소를 조회하면 네트워크로 나가지 않고 '결과 없음'을 돌려주며 실행 기록에 '준비되지 않은 조회'로 남는다."
  ],
- "version": "2026-12-18.1",
+ "version": "2026-12-18.2",
  "kakao": {
   "regions": [
    {
@@ -1822,161 +1822,258 @@
   }
  },
  "stays": {
-  "강릉": [
-   {
-    "_eval_fictional": true,
-    "gid": 990001,
-    "name": "솔바람 호텔 강릉",
-    "description": "경포해변 근처.",
-    "price": "120,000원/박",
-    "additionalPrice": "120,000원/박(세금 포함)",
-    "rating": 4.5,
-    "reviewCount": "(12)",
-    "tags": [
-     "오션뷰"
-    ],
-    "thumbnailUrl": ""
-   },
-   {
-    "_eval_fictional": true,
-    "gid": 990002,
-    "name": "안목 게스트하우스",
-    "description": "안목해변 도보권.",
-    "price": "70,000원/박",
-    "additionalPrice": "70,000원/박(세금 포함)",
-    "rating": 4.2,
-    "reviewCount": "(12)",
-    "tags": [
-     "가성비"
-    ],
-    "thumbnailUrl": ""
-   }
-  ],
-  "부산": [
-   {
-    "_eval_fictional": true,
-    "gid": 990003,
-    "name": "해운대 패밀리 리조트",
-    "description": "4인 객실.",
-    "price": "180,000원/박",
-    "additionalPrice": "180,000원/박(세금 포함)",
-    "rating": 4.6,
-    "reviewCount": "(12)",
-    "tags": [
-     "가족",
-     "4인실"
-    ],
-    "thumbnailUrl": ""
-   },
-   {
-    "_eval_fictional": true,
-    "gid": 990004,
-    "name": "광안 시티 호텔",
-    "description": "2인 객실, 엑스트라베드 문의 필요.",
-    "price": "140,000원/박",
-    "additionalPrice": "140,000원/박(세금 포함)",
-    "rating": 4.3,
-    "reviewCount": "(12)",
-    "tags": [
-     "오션뷰"
-    ],
-    "thumbnailUrl": ""
-   }
-  ],
-  "속초": [
-   {
-    "_eval_fictional": true,
-    "gid": 990005,
-    "name": "영랑호 조용한 펜션",
-    "description": "최대 4인.",
-    "price": "110,000원/박",
-    "additionalPrice": "110,000원/박(세금 포함)",
-    "rating": 4.4,
-    "reviewCount": "(12)",
-    "tags": [
-     "조용한",
-     "4인실"
-    ],
-    "thumbnailUrl": ""
-   },
-   {
-    "_eval_fictional": true,
-    "gid": 990006,
-    "name": "속초항 비즈니스 호텔",
-    "description": "2인 객실.",
-    "price": "90,000원/박",
-    "additionalPrice": "90,000원/박(세금 포함)",
-    "rating": 4.0,
-    "reviewCount": "(12)",
-    "tags": [
-     "시내"
-    ],
-    "thumbnailUrl": ""
-   }
-  ],
-  "안동": [
-   {
-    "_eval_fictional": true,
-    "gid": 990007,
-    "name": "하회 한옥 스테이",
-    "description": "최대 3인.",
-    "price": "150,000원/박",
-    "additionalPrice": "150,000원/박(세금 포함)",
-    "rating": 4.7,
-    "reviewCount": "(12)",
-    "tags": [
-     "한옥",
-     "3인"
-    ],
-    "thumbnailUrl": ""
-   },
-   {
-    "_eval_fictional": true,
-    "gid": 990008,
-    "name": "안동 시내 호텔",
-    "description": "3인 객실.",
-    "price": "95,000원/박",
-    "additionalPrice": "95,000원/박(세금 포함)",
-    "rating": 4.1,
-    "reviewCount": "(12)",
-    "tags": [
-     "시내"
-    ],
-    "thumbnailUrl": ""
-   }
-  ],
-  "여수": [
-   {
-    "_eval_fictional": true,
-    "gid": 990009,
-    "name": "오동도 가족 호텔",
-    "description": "3인 객실.",
-    "price": "160,000원/박",
-    "additionalPrice": "160,000원/박(세금 포함)",
-    "rating": 4.5,
-    "reviewCount": "(12)",
-    "tags": [
-     "가족",
-     "오션뷰"
-    ],
-    "thumbnailUrl": ""
-   },
-   {
-    "_eval_fictional": true,
-    "gid": 990010,
-    "name": "돌산 바다 펜션",
-    "description": "최대 4인.",
-    "price": "130,000원/박",
-    "additionalPrice": "130,000원/박(세금 포함)",
-    "rating": 4.3,
-    "reviewCount": "(12)",
-    "tags": [
-     "바다",
-     "취사"
-    ],
-    "thumbnailUrl": ""
-   }
-  ]
+  "강릉": {
+   "prepared": [
+    {
+     "checkIn": "2026-12-26",
+     "checkOut": "2026-12-27",
+     "adultCount": 2,
+     "childCount": 0,
+     "isDomestic": true
+    }
+   ],
+   "items": [
+    {
+     "_eval_fictional": true,
+     "gid": 990001,
+     "name": "솔바람 호텔 강릉",
+     "description": "경포해변 근처.",
+     "price": "120,000원/박",
+     "additionalPrice": "120,000원/박(세금 포함)",
+     "rating": 4.5,
+     "reviewCount": "(12)",
+     "tags": [
+      "오션뷰"
+     ],
+     "thumbnailUrl": ""
+    },
+    {
+     "_eval_fictional": true,
+     "gid": 990002,
+     "name": "안목 게스트하우스",
+     "description": "안목해변 도보권.",
+     "price": "70,000원/박",
+     "additionalPrice": "70,000원/박(세금 포함)",
+     "rating": 4.2,
+     "reviewCount": "(12)",
+     "tags": [
+      "가성비"
+     ],
+     "thumbnailUrl": ""
+    }
+   ]
+  },
+  "부산": {
+   "prepared": [
+    {
+     "checkIn": "2026-12-24",
+     "checkOut": "2026-12-26",
+     "adultCount": 2,
+     "childCount": 2,
+     "isDomestic": true
+    },
+    {
+     "checkIn": "2026-12-24",
+     "checkOut": "2026-12-25",
+     "adultCount": 2,
+     "childCount": 2,
+     "isDomestic": true
+    },
+    {
+     "checkIn": "2026-12-25",
+     "checkOut": "2026-12-26",
+     "adultCount": 2,
+     "childCount": 2,
+     "isDomestic": true
+    }
+   ],
+   "items": [
+    {
+     "_eval_fictional": true,
+     "gid": 990003,
+     "name": "해운대 패밀리 리조트",
+     "description": "4인 객실.",
+     "price": "180,000원/박",
+     "additionalPrice": "180,000원/박(세금 포함)",
+     "rating": 4.6,
+     "reviewCount": "(12)",
+     "tags": [
+      "가족",
+      "4인실"
+     ],
+     "thumbnailUrl": ""
+    },
+    {
+     "_eval_fictional": true,
+     "gid": 990004,
+     "name": "광안 시티 호텔",
+     "description": "2인 객실, 엑스트라베드 문의 필요.",
+     "price": "140,000원/박",
+     "additionalPrice": "140,000원/박(세금 포함)",
+     "rating": 4.3,
+     "reviewCount": "(12)",
+     "tags": [
+      "오션뷰"
+     ],
+     "thumbnailUrl": ""
+    }
+   ]
+  },
+  "속초": {
+   "prepared": [
+    {
+     "checkIn": "2026-12-27",
+     "checkOut": "2026-12-28",
+     "adultCount": 3,
+     "childCount": 0,
+     "isDomestic": true
+    }
+   ],
+   "items": [
+    {
+     "_eval_fictional": true,
+     "gid": 990005,
+     "name": "영랑호 조용한 펜션",
+     "description": "최대 4인.",
+     "price": "110,000원/박",
+     "additionalPrice": "110,000원/박(세금 포함)",
+     "rating": 4.4,
+     "reviewCount": "(12)",
+     "tags": [
+      "조용한",
+      "4인실"
+     ],
+     "thumbnailUrl": ""
+    },
+    {
+     "_eval_fictional": true,
+     "gid": 990006,
+     "name": "속초항 비즈니스 호텔",
+     "description": "2인 객실.",
+     "price": "90,000원/박",
+     "additionalPrice": "90,000원/박(세금 포함)",
+     "rating": 4.0,
+     "reviewCount": "(12)",
+     "tags": [
+      "시내"
+     ],
+     "thumbnailUrl": ""
+    }
+   ]
+  },
+  "안동": {
+   "prepared": [
+    {
+     "checkIn": "2027-01-15",
+     "checkOut": "2027-01-17",
+     "adultCount": 3,
+     "childCount": 0,
+     "isDomestic": true
+    },
+    {
+     "checkIn": "2027-01-15",
+     "checkOut": "2027-01-16",
+     "adultCount": 3,
+     "childCount": 0,
+     "isDomestic": true
+    },
+    {
+     "checkIn": "2027-01-16",
+     "checkOut": "2027-01-17",
+     "adultCount": 3,
+     "childCount": 0,
+     "isDomestic": true
+    }
+   ],
+   "items": [
+    {
+     "_eval_fictional": true,
+     "gid": 990007,
+     "name": "하회 한옥 스테이",
+     "description": "최대 3인.",
+     "price": "150,000원/박",
+     "additionalPrice": "150,000원/박(세금 포함)",
+     "rating": 4.7,
+     "reviewCount": "(12)",
+     "tags": [
+      "한옥",
+      "3인"
+     ],
+     "thumbnailUrl": ""
+    },
+    {
+     "_eval_fictional": true,
+     "gid": 990008,
+     "name": "안동 시내 호텔",
+     "description": "3인 객실.",
+     "price": "95,000원/박",
+     "additionalPrice": "95,000원/박(세금 포함)",
+     "rating": 4.1,
+     "reviewCount": "(12)",
+     "tags": [
+      "시내"
+     ],
+     "thumbnailUrl": ""
+    }
+   ]
+  },
+  "여수": {
+   "prepared": [
+    {
+     "checkIn": "2026-12-26",
+     "checkOut": "2026-12-28",
+     "adultCount": 2,
+     "childCount": 1,
+     "isDomestic": true
+    },
+    {
+     "checkIn": "2026-12-26",
+     "checkOut": "2026-12-27",
+     "adultCount": 2,
+     "childCount": 1,
+     "isDomestic": true
+    },
+    {
+     "checkIn": "2026-12-27",
+     "checkOut": "2026-12-28",
+     "adultCount": 2,
+     "childCount": 1,
+     "isDomestic": true
+    }
+   ],
+   "items": [
+    {
+     "_eval_fictional": true,
+     "gid": 990009,
+     "name": "오동도 가족 호텔",
+     "description": "3인 객실.",
+     "price": "160,000원/박",
+     "additionalPrice": "160,000원/박(세금 포함)",
+     "rating": 4.5,
+     "reviewCount": "(12)",
+     "tags": [
+      "가족",
+      "오션뷰"
+     ],
+     "thumbnailUrl": ""
+    },
+    {
+     "_eval_fictional": true,
+     "gid": 990010,
+     "name": "돌산 바다 펜션",
+     "description": "최대 4인.",
+     "price": "130,000원/박",
+     "additionalPrice": "130,000원/박(세금 포함)",
+     "rating": 4.3,
+     "reviewCount": "(12)",
+     "tags": [
+      "바다",
+      "취사"
+     ],
+     "thumbnailUrl": ""
+    }
+   ]
+  }
  },
  "place_info": {
   "경주보문관광단지": {
@@ -2406,5 +2503,6 @@
     }
    ]
   }
- }
+ },
+ "_note_stays": "stays: 지역마다 준비한 조회 조건(prepared: 숙박 기간 전체 또는 그 안의 1박씩, 성인·아동 수, 국내)과 가상 후보(items). 조건이 하나라도 다르면 결과 없음으로 돌려주고 준비되지 않은 조회로 기록한다."
 }

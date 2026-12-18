@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -27,6 +28,26 @@ def _score_file(folder: str) -> dict | None:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
+def _positive_int(v: str) -> int:
+    try:
+        n = int(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"정수가 아닙니다: {v}")
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"1 이상이어야 합니다: {v}")
+    return n
+
+
+def _cost(v: str) -> float:
+    try:
+        x = float(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"숫자가 아닙니다: {v}")
+    if not math.isfinite(x) or x <= 0:
+        raise argparse.ArgumentTypeError(f"0보다 큰 유한한 금액이어야 합니다: {v}")
+    return x
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -35,12 +56,12 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("run", "estimate"):
         s = sub.add_parser(name)
         s.add_argument("--model", default=DEFAULT_MODEL, help="채팅 모델 이름(OPENAI_MODEL로 넘긴다)")
-        s.add_argument("--repeat", type=int, default=1)
+        s.add_argument("--repeat", type=_positive_int, default=1)
         s.add_argument("--cases", help="일부 사례만: c01,c05 또는 전체 id를 쉼표로")
         if name == "run":
             s.add_argument("--live", action="store_true", help="실제 모델을 호출한다(유료). 없으면 예상치만 보여 준다")
-            s.add_argument("--max-calls", type=int, help="총 모델 호출 상한. 기본: 최악의 경우 호출 수")
-            s.add_argument("--max-cost", type=float, default=None, help="계산 비용 상한(USD). 기본 1.0")
+            s.add_argument("--max-calls", type=_positive_int, help="총 모델 호출 상한(1 이상). 기본: 최악의 경우 호출 수")
+            s.add_argument("--max-cost", type=_cost, default=None, help="계산 비용 상한(USD, 0보다 큰 유한한 수). 기본 1.0")
             s.add_argument("--temperature", type=float, default=None, help="기본: 넣지 않음(제품과 같음)")
             s.add_argument("--out", help="결과 폴더(기본 backend/evals/runs, git 제외)")
             s.add_argument("--allow-unknown-price", action="store_true", help="단가가 없는 모델을 호출 수 상한만으로 실행")
@@ -66,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         from evals import runner
 
         e = est.estimate(args.model, _cases(args.cases), args.repeat)
-        max_calls = args.max_calls or e["worst"]["calls"]
+        max_calls = args.max_calls if args.max_calls is not None else e["worst"]["calls"]
         max_cost = args.max_cost if args.max_cost is not None else runner.DEFAULT_MAX_COST
         print(est.estimate_md(e))
         print(f"실제 모델을 호출합니다: 호출 상한 {max_calls}회, 비용 상한 ${max_cost}")
@@ -92,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         md = report.score_md(result)
         (Path(args.run_dir) / "score_report.md").write_text(md, encoding="utf-8", newline="\n")
         print(md)
-        return 0 if result["overall"] != "채점 미완료" else 1
+        return 0 if result["overall"] in ("통과", "불통과") else 1
 
     if args.cmd == "compare":
         from evals import report

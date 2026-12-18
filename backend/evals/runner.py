@@ -170,6 +170,9 @@ def run(*, model: str, repeat: int = 1, case_ids: list[str] | None = None, live:
     """사례를 실행하고 결과 폴더를 돌려준다. live=True만 실제 모델을 부른다. llm_base를 주면 테스트 대역으로 돈다(네트워크 없음)."""
     if live == (llm_base is not None):
         raise ValueError("live=True(실제 모델)와 llm_base(테스트 대역) 중 하나만 고른다.")
+    if isinstance(repeat, bool) or not isinstance(repeat, int) or repeat < 1:
+        raise ValueError(f"반복 횟수는 1 이상의 정수여야 합니다(받은 값: {repeat!r}).")
+    harness.check_limits(max_calls, max_cost)
     cases_doc, fixtures_doc, rubric, pricing = (harness.load(n) for n in ("cases", "fixtures", "rubric", "pricing"))
     price = pricing["models"].get(model)
     if live and price is None and not allow_unknown_price:
@@ -184,9 +187,11 @@ def run(*, model: str, repeat: int = 1, case_ids: list[str] | None = None, live:
     run_id = run_id or new_run_id(model)
     folder = Path(out_dir or DEFAULT_OUT) / run_id
     folder.mkdir(parents=True, exist_ok=False)
-    meter = harness.Meter(price, max_calls=max_calls, max_cost=max_cost if price is not None else None, unit=pricing["unit_tokens"])
+    out_limit = harness.output_limit(model, pricing)
+    meter = harness.Meter(price, max_calls=max_calls, max_cost=max_cost if price is not None else None,
+                          max_output_tokens=out_limit, unit=pricing["unit_tokens"])
     fixtures = harness.Fixtures(fixtures_doc)
-    overrides = {"stream_usage": True, "max_retries": 0}
+    overrides = {"stream_usage": True, "max_retries": 0, "max_tokens": out_limit}
     if temperature is not None:
         overrides["temperature"] = temperature
     record = {
@@ -198,6 +203,7 @@ def run(*, model: str, repeat: int = 1, case_ids: list[str] | None = None, live:
         "settings": {
             "temperature": temperature if temperature is not None else "설정 안 함(제품 기본: 요청에 넣지 않음)",
             "stream_usage": True, "max_retries": "0(제품은 1. 숨은 재시도 호출을 막으려고 평가에서만 0)",
+            "max_output_tokens": f"{out_limit}(평가에서만 요청마다 보냄. 제품은 넣지 않음. 호출 전 비용 검사·예상치 최악 비용과 같은 값)",
             "timeout_sec": 60, "repeat": repeat, "cases": [c["id"] for c in cases],
             "place_info_cache": "끔(조회마다 고정 자료를 씀)", "versions": _versions(),
         },

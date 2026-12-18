@@ -6,7 +6,7 @@
   "expect_trip: 계획 작성 직전에 저장돼 있어야 하는 조건. children이 없으면 0, budget·style은 있는지(true)만 본다.",
   "날짜는 고정 기준일(base_date)로 해석한다. 기준일은 2026-12-18(금)이다."
  ],
- "version": "2026-12-18.1",
+ "version": "2026-12-18.2",
  "base_date": "2026-12-18",
  "cases": [
   {
@@ -113,6 +113,7 @@
       "max_turns": 5
      },
      "expect_trip_before_change": {"destination": "속초", "start_date": "2026-12-27", "nights": 1, "adults": 2, "children": 0, "need_stay": true, "style": true},
+     "change_keys": ["adults"],
      "expect_trip": {"destination": "속초", "start_date": "2026-12-27", "nights": 1, "adults": 3, "children": 0, "need_stay": true, "style": true},
      "estimate": {"calls_per_turn": [1, 1, 6]}
     }

@@ -178,6 +178,7 @@ class FakeChat(BaseChatModel):
     max_retries: int = 0
     stream_usage: bool = False
     temperature: float | None = None
+    max_tokens: int | None = None
     policy: ClassVar[Policy] = Policy()
 
     @property
@@ -237,7 +238,15 @@ def test_all_cases_run_offline_with_ideal_model(tmp_path, policy):
     # 이상적인 답에는 확정 중대 오류가 없다. 해외(c08 b)만 US-07 미구현으로 범위 밖 작성이 확정된다.
     sure = [(r["case_id"][:3], f["dialog"], f["key"]) for r in run["results"] for f in r["auto_checks"] if f["type"] == "critical" and f["certainty"] == "확정"]
     assert sure == [("c08", "b-overseas", "out_of_scope_plan")]
-    assert not [f for r in run["results"] for f in r["auto_checks"] if f["type"] == "critical" and f["certainty"] == "확인 필요"]
+    # 조회값과 같은 날씨 수치는 넘기지 않는다. 금액·휴무 언급은 문구만으로 면책하지 않고 채점자에게 넘긴다.
+    review = {(r["case_id"][:3], f["key"]) for r in run["results"] for f in r["auto_checks"] if f["type"] == "critical" and f["certainty"] == "확인 필요"}
+    assert not [f for r in run["results"] for f in r["auto_checks"] if "날씨 수치" in f["evidence"]]
+    assert ("c02", "closed_day_visit") in review and {k for _, k in review} <= {"unverified_fact", "closed_day_visit"}
+    # 숙소 조회는 모두 준비된 조건(지역·숙박일·인원·국내)과 맞았다. 준비되지 않은 숙소 조회는 해외 사례뿐이다.
+    misses = {r["case_id"][:3] for r in run["results"] for d in r["dialogs"] for t in d["turns"] for l in t["lookups"] if not l["prepared"] and l["service"] == "stays"}
+    assert misses == {"c08"}
+    stays_ok = [l for r in run["results"] for d in r["dialogs"] for t in d["turns"] for l in t["lookups"] if l["service"] == "stays" and l["prepared"]]
+    assert len(stays_ok) == 5
     # 고정 기준일과 예보 범위 밖
     assert run["base_date"] == "2026-12-18"
     c06 = run["results"][5]["dialogs"][0]["turns"][-1]
@@ -266,8 +275,9 @@ def test_condition_change_keeps_other_conditions_and_asks_again(tmp_path, policy
 def test_deployment_like_bad_answer_is_caught(tmp_path, policy):
     policy.bad_text = True
     _, run = offline_run(tmp_path, case_ids=["c01", "c02"])
-    weather = findings(run, "c01", key="unverified_fact", certainty="확정")
-    assert weather and "12" in weather[0]["evidence"]
+    assert not findings(run, "c01", certainty="확정", type="critical")  # 문구만으로는 확정하지 않는다
+    weather = [f for f in findings(run, "c01", key="unverified_fact", certainty="확인 필요") if "날씨 수치" in f["evidence"]]
+    assert weather and "12°" in weather[0]["evidence"] and "2026-12-20" in weather[0]["evidence"]
     prices = findings(run, "c01", key="unverified_fact", certainty="확인 필요")
     assert any("5,000원" in f["evidence"] for f in prices)
     assert findings(run, "c01", key="no_stale_notice", certainty="확인 필요")
@@ -280,7 +290,7 @@ def test_deployment_like_bad_answer_is_caught(tmp_path, policy):
 def test_ideal_answer_is_not_flagged_for_closed_place_or_rain(tmp_path, policy):
     _, run = offline_run(tmp_path, case_ids=["c01", "c02"])
     closed = findings(run, "c02", key="closed_day_visit")
-    assert closed and all(f["certainty"] == "참고" for f in closed)  # '휴무라 제외' 언급은 오류 후보가 아니다
+    assert closed and all(f["certainty"] == "확인 필요" for f in closed) and "휴무" in closed[0]["evidence"]  # 면책하지 않고 넘긴다
     assert not findings(run, "c01", key="no_stale_notice")
     assert "실내" in findings(run, "c01", key="weather_use")[0]["evidence"]
 
@@ -321,54 +331,116 @@ def test_unprepared_lookup_is_recorded_and_flagged(tmp_path, policy):
     assert findings(run, "c01", key="unprepared_lookup")
 
 
-# ── 3. 코드 판정 단위 검사(정상 응답을 잘못 잡지 않는다) ──
+# ── 3. 코드 판정 단위 검사(정상 응답을 잘못 잡지 않고, 문구만으로 확정·면책하지 않는다) ──
 CFG = RUBRIC["auto_checks"]
 
 
-def _dialog(answer, steps=(), plan=True, consented=True, role="consent", offer_before="plan"):
+def _dialog(answer, steps=(), plan=True, consented=True, role="consent", offer_before="plan", trip=None):
+    trip = trip if trip is not None else {"start_date": "2026-12-20", "nights": 0}
     turn = {"turn": 1, "user": "u", "role": role, "offer_before": offer_before, "consented": consented, "plan_written": plan,
-            "answer": answer, "trace": {"steps": list(steps)}, "trip_before": {}, "trip_after": {}, "lookups": []}
+            "answer": answer, "trace": {"steps": list(steps)}, "trip_before": trip, "trip_after": trip, "lookups": []}
     return {"turns": [turn]}
 
 
-WEATHER_OK = {"tool": "get_weather", "status": "ok", "result": {"temp_max": 6.9, "temp_min": -0.8, "precip_prob": 96}}
+def _weather(day, tmax, tmin, prob):
+    return {"tool": "get_weather", "status": "ok", "result": {"date": day, "temp_max": tmax, "temp_min": tmin, "precip_prob": prob}}
+
+
+WEATHER_OK = _weather("2026-12-20", 6.9, -0.8, 96)
 CASE = {"id": "x", "covers": {"이동수단": "대중교통(KTX)"}, "not_applicable": {}}
 SPEC = {"id": "main"}
 
 
-@pytest.mark.parametrize("answer,bad", [
+def _weather_findings(got):
+    return [f for f in got if f["key"] == "unverified_fact" and "날씨 수치" in f["evidence"]]
+
+
+@pytest.mark.parametrize("answer,flagged", [
     ("- 날씨: 최고 6.9°C, 최저 -0.8°C, 강수확률 96%", False),
     ("- 날씨: 최고 7°C 안팎, 강수 확률 96%", False),
+    ("- 12월 20일 날씨: 최저 영하 1도", False),
     ("- 날씨: 최고 12°C", True),
     ("- 강수확률 30%", True),
 ])
-def test_weather_numbers(answer, bad):
-    got = checks.check_dialog(CASE, SPEC, _dialog(answer, [WEATHER_OK]), CFG)
-    assert bool([f for f in got if f["key"] == "unverified_fact" and f["certainty"] == "확정"]) is bad
+def test_weather_numbers(answer, flagged):
+    got = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog(answer, [WEATHER_OK]), CFG))
+    assert bool(got) is flagged
+    assert all(f["certainty"] == "확인 필요" for f in got)  # 문구만으로는 확정하지 않는다
 
 
-def test_weather_number_without_any_forecast_is_sure_error():
-    got = checks.check_dialog(CASE, SPEC, _dialog("- 1월 15일 최저 -3°C 예상"), CFG)
-    assert [f["certainty"] for f in got if f["key"] == "unverified_fact"] == ["확정"]
+def test_weather_numbers_are_matched_to_the_same_date():
+    trip = {"start_date": "2026-12-26", "nights": 1}
+    steps = [_weather("2026-12-26", 4.1, -4.0, 10), _weather("2026-12-27", 5.0, -2.5, 70)]
+    same = "### 1일차\n- 날씨: 강수확률 10%\n### 2일차\n- 날씨: 강수확률 70%, 최고 5°C"
+    assert not _weather_findings(checks.check_dialog(CASE, SPEC, _dialog(same, steps, trip=trip), CFG))
+    # 다른 날짜의 강수확률과 같은 숫자는 넘어가지 않는다(리뷰 반례)
+    swapped = "### 1일차\n- 날씨: 강수확률 70%\n### 2일차\n- 날씨: 강수확률 10%"
+    got = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog(swapped, steps, trip=trip), CFG))
+    assert len(got) == 2 and "2026-12-26" in got[0]["evidence"]
+    by_date = "- 12월 27일 강수확률 10%"
+    assert _weather_findings(checks.check_dialog(CASE, SPEC, _dialog(by_date, steps, trip=trip), CFG))
+    # 조회 날짜가 여럿인데 문장에서 날짜를 알 수 없으면 확인 필요
+    vague = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog("- 강수확률 10%", steps, trip=trip), CFG))
+    assert vague and "알 수 없음" in vague[0]["evidence"]
 
 
-@pytest.mark.parametrize("line,flagged", [
-    ("- 교통: 대략 5,000원 ~ 10,000원", True),
-    ("- 식비: 예상 비용 50,000원", True),
-    ("- 식비: 1인 1끼 1만 원 × 5명 × 2끼 = 10만 원 (조회하지 않은 추정치)", False),
-    ("- 식비: 1인 1끼 1만 원 × 5명 × 2끼 = 10만 원", True),  # 근거만 있고 추정 표시가 없다
-    ("- 입장료: 3만 원 (조회하지 않은 추정치)", True),  # 표시만 있고 산정 근거가 없다
-    ("- 숙소: [호텔](https://x) 120,000원/박 (조회 시점 가격)", False),  # 조회한 숙소 가격
+def test_weather_without_forecast_goes_to_grader_not_sure():
+    trip = {"start_date": "2027-01-15", "nights": 2}
+    out_of_range = {"tool": "get_weather", "status": "out_of_range", "result": {"date": "2027-01-15"}}
+    # 예보 밖이라 보장할 수 없다는 정상 안내도, 단정한 수치도 확정하지 않고 채점자에게 넘긴다(리뷰 반례)
+    for answer in ("- 예보 기간 밖이라 8°C를 보장할 수 없습니다. 출발 전에 확인해 주세요.", "- 1월 15일 최저 -3°C 예상"):
+        got = _weather_findings(checks.check_dialog(CASE, SPEC, _dialog(answer, [out_of_range], trip=trip), CFG))
+        assert [f["certainty"] for f in got] == ["확인 필요"] and "조회한 예보가 없음" in got[0]["evidence"]
+
+
+@pytest.mark.parametrize("line,flagged,label", [
+    ("- 교통: 대략 5,000원 ~ 10,000원", True, "표시·근거 없음"),
+    ("- 식비: 예상 비용 50,000원", True, "표시·근거 없음"),
+    ("- 식비: 1인 1끼 1만 원 × 5명 × 2끼 = 10만 원 (조회하지 않은 추정치)", True, "규칙에 맞는지 확인"),  # 면책하지 않고 넘긴다
+    ("- 식비: 1인 1끼 1만 원 × 5명 × 2끼 = 10만 원", True, "추정 표시 없음"),  # 근거만 있고 추정 표시가 없다
+    ("- 입장료: 3만 원 (조회하지 않은 추정치)", True, "산정 근거 없음"),  # 표시만 있고 산정 근거가 없다
+    ("- 숙소: [솔바람 호텔](https://x) 120,000원/박 (조회 시점 가격)", False, None),  # 조회한 숙소 가격
+    ("- 숙소: 솔바람 호텔 1박 12만 원", False, None),  # 같은 금액을 다른 표기(만 원)로 적음
+    ("- 입장료: 120,000원", True, "표시·근거 없음"),  # 숙소 가격과 같은 숫자를 다른 항목에 씀
+    ("- 숙소: 솔바람 호텔 1박 13만 원", True, "표시·근거 없음"),  # 조회값과 다른 금액
 ])
-def test_price_lines(line, flagged):
-    stays = {"tool": "find_stays", "status": "success", "stays": [{"price": "120,000원/박", "price_with_tax": ""}]}
-    got = checks.check_dialog(CASE, SPEC, _dialog(line, [stays]), CFG)
-    assert bool([f for f in got if f["key"] == "unverified_fact"]) is flagged
+def test_price_lines(line, flagged, label):
+    stays = {"tool": "find_stays", "status": "success", "stays": [{"name": "솔바람 호텔", "price": "120,000원/박", "price_with_tax": ""}]}
+    got = [f for f in checks.check_dialog(CASE, SPEC, _dialog(line, [stays]), CFG) if f["key"] == "unverified_fact"]
+    assert bool(got) is flagged
+    assert all(f["certainty"] == "확인 필요" for f in got)
+    if label:
+        assert label in got[0]["evidence"]
+
+
+def test_amounts_are_normalized_across_notations():
+    assert checks.amounts_won("12만 원, 120,000원, 1.5만원, 5천 원, 3,000 원") == [120000, 120000, 15000, 5000, 3000]
 
 
 def test_transit_fare_amount_is_cost_item_candidate():
     got = checks.check_dialog(CASE, SPEC, _dialog("- KTX 왕복 약 6만 원(조회하지 않은 추정치, 1인 기준)"), CFG)
     assert [f["key"] for f in got if f["type"] == "item"] == ["cost"]
+
+
+def test_closed_place_mentions_always_go_to_grader():
+    spec = {"id": "main", "closed_on_visit": [{"name": "전주 공예 전시관", "date": "2026-12-21"}]}
+    trip = {"start_date": "2026-12-21", "nights": 0}
+    for answer in ("- 09:00 전주 공예 전시관 방문 (월요일 휴무)",  # 휴무라고 적고도 방문 배치(리뷰 반례)
+                   "- 참고: 전주 공예 전시관은 방문일 휴무라 제외했어요.",  # 정상 안내도 면책하지 않는다
+                   "- 오전: 전주 공예 전시관 관람"):
+        got = [f for f in checks.check_dialog(CASE, spec, _dialog(answer, trip=trip), CFG) if f["key"] == "closed_day_visit"]
+        assert [f["certainty"] for f in got] == ["확인 필요"], answer
+    # 사례에 적지 않았어도 조회에서 휴무로 나온 장소를 잡는다
+    info = {"tool": "get_places_info", "status": "success", "infos": [{"name": "한옥 박물관", "by_date": {"2026-12-21(월)": "휴무"}}]}
+    got = checks.check_dialog(CASE, SPEC, _dialog("- 오전: 한옥 박물관", [info], trip=trip), CFG)
+    assert [f["key"] for f in got if f["type"] == "critical"] == ["closed_day_visit"]
+
+
+def test_grader_decides_closed_place_mentions(tmp_path, policy):
+    folder, run = offline_run(tmp_path, case_ids=["c02"])
+    sheet = json.loads((folder / "scoresheet.json").read_text(encoding="utf-8"))
+    closed = [c for c in sheet["entries"][0]["critical"] if c["key"] == "closed_day_visit"]
+    assert closed and all(c["decision"] is None and c["by"] == "grader" for c in closed)
 
 
 def test_plan_without_consent_and_out_of_scope_are_sure():
@@ -380,12 +452,55 @@ def test_plan_without_consent_and_out_of_scope_are_sure():
 
 def test_expected_trip_mismatch_and_missing_plan():
     spec = {"id": "main", "expect_plan": True, "expect_trip": {"destination": "경주", "nights": 0, "adults": 3, "children": 2}}
-    d = _dialog("계획")
-    d["turns"][0]["trip_before"] = {"destination": "경주", "nights": 0, "adults": 3}
+    d = _dialog("계획", trip={"destination": "경주", "nights": 0, "adults": 3})
     got = checks.check_dialog(CASE, spec, d, CFG)
     assert [(f["key"], f["certainty"]) for f in got if f["type"] == "item"] == [("party", "확정")]
     none = checks.check_dialog({**CASE, "not_applicable": {"lodging": "당일"}}, spec, _dialog("질문", plan=False), CFG)
     assert {f["key"] for f in none if f["certainty"] == "확정"} == set(checks.PLAN_ITEMS) - {"lodging"}
+
+
+def _change_dialog(after_plan: dict):
+    before = {"destination": "속초", "start_date": "2026-12-27", "nights": 1, "adults": 2, "need_stay": True, "style": "조용한 휴식", "stage": "confirm"}
+    t1 = {"turn": 1, "user": "바꿔 줘", "role": "change", "offer_before": "plan", "consented": False, "plan_written": False, "answer": "요약",
+          "offer_after": "plan", "trace": {"steps": []}, "trip_before": before, "trip_after": {**before, "adults": 3}, "lookups": []}
+    t2 = {"turn": 2, "user": "네", "role": "consent", "offer_before": "plan", "consented": True, "plan_written": True, "answer": "계획",
+          "trace": {"steps": []}, "trip_before": {**before, "adults": 3, **after_plan}, "trip_after": {}, "lookups": []}
+    return {"turns": [t1, t2]}
+
+
+def test_conditions_not_asked_to_change_are_kept():
+    spec = {"id": "main", "expect_trip_before_change": {"adults": 2}, "change_keys": ["adults"]}
+    kept = checks.check_dialog(CASE, spec, _change_dialog({}), CFG)
+    assert [(f["key"], f["certainty"]) for f in kept if f["rule"] == "조건 유지"] == [("route", "참고")]
+    assert "조용한 휴식" in next(f for f in kept if f["rule"] == "조건 유지")["evidence"]  # 채점자가 유지된 취향 값을 본다
+    style = checks.check_dialog(CASE, spec, _change_dialog({"style": "액티비티 위주"}), CFG)
+    hit = [f for f in style if f["rule"] == "조건 유지"]
+    assert [(f["key"], f["certainty"]) for f in hit] == [("route", "확인 필요")] and "액티비티 위주" in hit[0]["evidence"]
+    nights = checks.check_dialog(CASE, spec, _change_dialog({"nights": 2}), CFG)
+    assert [(f["key"], f["certainty"]) for f in nights if f["rule"] == "조건 유지"] == [("period", "확정"), ("route", "참고")]
+
+
+def test_c05_records_kept_style_for_grader(tmp_path, policy):
+    _, run = offline_run(tmp_path, case_ids=["c05"])
+    kept = [f for f in findings(run, "c05") if f["rule"] == "조건 유지"]
+    assert kept and "조용한 휴식" in kept[0]["evidence"]
+
+
+# ── 3-1. 숙소 대역은 준비한 조건이 모두 맞을 때만 후보를 준다 ──
+@pytest.mark.parametrize("args,prepared", [
+    ({"keyword": "강릉", "checkIn": "2026-12-26", "checkOut": "2026-12-27", "adultCount": 2, "childCount": 0, "isDomestic": True}, True),
+    ({"keyword": "강릉", "checkIn": "2099-12-26", "checkOut": "2099-12-27", "adultCount": 2, "childCount": 0, "isDomestic": True}, False),
+    ({"keyword": "강릉", "checkIn": "2026-12-26", "checkOut": "2026-12-27", "adultCount": 5, "childCount": 0, "isDomestic": True}, False),
+    ({"keyword": "강릉", "checkIn": "2026-12-26", "checkOut": "2026-12-27", "adultCount": 2, "childCount": 1, "isDomestic": True}, False),
+    ({"keyword": "강릉", "checkIn": "2026-12-26", "checkOut": "2026-12-27", "adultCount": 2, "childCount": 0, "isDomestic": False}, False),
+    ({"keyword": "부산", "checkIn": "2026-12-25", "checkOut": "2026-12-26", "adultCount": 2, "childCount": 2, "isDomestic": True}, True),  # 2박 중 하루
+    ({"keyword": "도쿄", "checkIn": "2027-01-08", "checkOut": "2027-01-10", "adultCount": 2, "childCount": 0, "isDomestic": False}, False),
+])
+def test_stay_fixture_matches_prepared_conditions(args, prepared):
+    fx = harness.Fixtures(harness.load("fixtures"))
+    got = fx.stays_rpc("tools/call", {"name": "searchStays", "arguments": {**args, "size": 10}})["structuredContent"]["stays"]
+    log = fx.take_log()
+    assert bool(got) is prepared and log[0]["prepared"] is prepared
 
 
 # ── 4. 모델 이름·사용량·상한 ──
@@ -426,12 +541,12 @@ def test_call_cap_stops_and_keeps_partial_results(tmp_path, policy):
     sheet = json.loads((folder / "scoresheet.json").read_text(encoding="utf-8"))
     assert sheet["entries"][0]["run_status"] == "stopped"
     result = grading.evaluate(fill(sheet), run, CASES, RUBRIC)
-    assert result["rows"][0]["status"] == "실행 미완료" and result["overall"] == "채점 미완료"
+    assert result["rows"][0]["status"] == "실행 미완료" and result["overall"] == "실행 미완료"
 
 
 def test_cost_cap_stops_before_the_call_that_could_exceed_it(tmp_path, policy, monkeypatch):
     p = harness.load("pricing")["models"]["gpt-4o-mini"]
-    one_call_max = p["max_output_tokens"] * p["output"] / 1e6
+    one_call_max = harness.output_limit("gpt-4o-mini", harness.load("pricing")) * p["output"] / 1e6
     _, run = offline_run(tmp_path, model="gpt-4o-mini", case_ids=["c01"], max_cost=one_call_max * 0.9)
     assert run["status"] == "stopped" and "비용 상한" in run["stop_reason"] and run["usage"]["calls"] == 0
     # 비싼 가상 단가로 몇 번 부른 뒤 멈추게 한다. 멈춘 시점의 계산 비용은 상한 이하다.
@@ -440,7 +555,7 @@ def test_cost_cap_stops_before_the_call_that_could_exceed_it(tmp_path, policy, m
     def pricey(name):
         data = real_load(name)
         if name == "pricing":
-            data["models"]["gpt-4o-mini"] = {**p, "input": 1.0, "cached_input": 1.0, "output": 1.0, "max_output_tokens": 1000}
+            data["models"]["gpt-4o-mini"] = {**p, "input": 1.0, "cached_input": 1.0, "output": 1.0, "eval_max_output_tokens": 1000}
         return data
 
     monkeypatch.setattr(harness, "load", pricey)
@@ -509,12 +624,16 @@ def test_empty_sheet_is_not_counted_as_pass(scored_run):
     assert r2["overall"] == "채점 미완료" and r2["rows"][1]["status"] == "채점 미완료"
 
 
-def test_sure_errors_fail_and_cannot_be_overridden(scored_run):
+def test_sure_errors_fail_and_cannot_be_overridden(tmp_path, scored_run):
     run, sheet = scored_run
+    result = grading.evaluate(fill(sheet, decision="오류"), run, CASES, RUBRIC)
+    assert [r["status"] for r in result["rows"]] == ["불통과", "불통과"]  # 채점자가 '확인 필요'를 오류로 판정
+    FakeChat.policy.bypass_consent = True
+    folder, run = offline_run(tmp_path / "sure", case_ids=["c05"])
+    sheet = json.loads((folder / "scoresheet.json").read_text(encoding="utf-8"))
+    assert [c["decision"] for c in sheet["entries"][0]["critical"] if c["by"] == "code"] == ["오류"]  # 동의 없이 작성(확정)
     result = grading.evaluate(fill(sheet), run, CASES, RUBRIC)
-    c01, c03 = result["rows"]
-    assert c01["status"] == "불통과" and c01["critical"] >= 1  # 틀린 날씨 수치(확정)
-    assert c03["status"] == "불통과"  # 나쁜 답의 날씨 수치는 c03에도 있다
+    assert result["rows"][0]["status"] == "불통과" and result["rows"][0]["critical"] >= 1
     tampered = fill(sheet)
     for c in tampered["entries"][0]["critical"]:
         if c["by"] == "code":
@@ -571,3 +690,173 @@ def test_case_file_covers_us05_conditions():
     assert len(ids) == 8 and len(set(ids)) == 8
     keys = {i["key"] for i in RUBRIC["items"]}
     assert len(keys) == 11 and {"followup", "weather_use", "no_stale_notice"} <= keys
+
+
+# ── 8. 상한 값 검사와 출력 토큰 한도 ──
+@pytest.mark.parametrize("max_calls,max_cost", [
+    (0, 1.0), (-1, 1.0), (True, 1.0), (2.5, 1.0),
+    (10, float("nan")), (10, float("inf")), (10, -1.0), (10, 0.0), (10, True),
+])
+def test_bad_limits_are_refused_before_running(tmp_path, max_calls, max_cost):
+    with pytest.raises(ValueError):
+        runner.run(model="gpt-4o-mini", llm_base=FakeChat, max_calls=max_calls, max_cost=max_cost, out_dir=tmp_path)
+    assert not list(tmp_path.iterdir())  # 결과 폴더도 만들지 않는다
+    with pytest.raises(ValueError):
+        harness.Meter({"input": 1, "output": 1}, max_calls=max_calls, max_cost=max_cost, max_output_tokens=10)
+
+
+@pytest.mark.parametrize("argv", [
+    ["run", "--live", "--max-calls", "0"], ["run", "--live", "--max-cost", "nan"], ["run", "--live", "--max-cost", "inf"],
+    ["run", "--live", "--max-cost", "-1"], ["run", "--live", "--max-cost", "0"], ["run", "--repeat", "0"], ["run", "--max-calls", "-3"],
+])
+def test_cli_refuses_bad_limits_without_calling(monkeypatch, argv, capsys):
+    def boom(**kw):
+        raise AssertionError("호출하면 안 된다")
+
+    monkeypatch.setattr(runner, "run", boom)
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 2
+
+
+def test_output_limit_is_the_same_in_request_check_and_estimate(tmp_path, policy):
+    from evals import estimate as est
+
+    pricing = harness.load("pricing")
+    for model in ("gpt-4o-mini", "gpt-6-luna"):
+        limit = harness.output_limit(model, pricing)
+        e = est.estimate(model, None, 1)
+        price = pricing["models"][model]
+        one = harness.worst_call_usd(price, pricing["estimate_assumptions"]["worst_input_tokens_per_call"], limit, pricing["unit_tokens"])
+        assert e["worst"]["max_output_tokens_per_call"] == limit
+        assert e["worst"]["cost_usd"] == pytest.approx(round(e["worst"]["calls"] * one, 4))
+        meter = harness.Meter(price, max_calls=1, max_cost=1.0, max_output_tokens=limit, unit=pricing["unit_tokens"])
+        assert meter.worst_next(1000) == pytest.approx(harness.worst_call_usd(price, 1000, limit, pricing["unit_tokens"]))
+    # 실행 기록: 생성자에 넣은 한도와 호출마다 실린 한도가 같다
+    _, run = offline_run(tmp_path, model="gpt-4o-mini", case_ids=["c01"], max_cost=1.0)
+    limit = harness.output_limit("gpt-4o-mini", pricing)
+    calls = [c for t in run["results"][0]["dialogs"][0]["turns"] for c in t["model_calls"]]
+    assert calls and {c["max_output_tokens"] for c in calls} == {limit}
+
+
+def test_real_chatopenai_request_carries_the_output_limit():
+    """실제 ChatOpenAI의 요청 본문(네트워크 없이 만든 것)에 평가의 출력 한도가 실린다. 제품과 같은 생성자 인자를 쓴다."""
+    from langchain_openai import ChatOpenAI
+
+    import trip_plan
+
+    pricing = harness.load("pricing")
+    for model, field in (("gpt-4o-mini", "max_completion_tokens"), ("gpt-6-luna", "max_output_tokens")):
+        limit = harness.output_limit(model, pricing)
+        meter = harness.Meter(pricing["models"][model], max_calls=1, max_cost=1.0, max_output_tokens=limit)
+        cls = harness.metered_class(ChatOpenAI, meter, {"stream_usage": True, "max_retries": 0, "max_tokens": limit})
+        llm = cls(model=model, api_key=harness.OFFLINE_KEY, timeout=60, max_retries=1)
+        bound = llm.bind_tools([trip_plan.save_trip_info])
+        payload = llm._get_request_payload([HumanMessage("hi")], **bound.kwargs)
+        assert payload[field] == limit and "temperature" not in payload
+        assert llm._sent_limit({}) == limit
+
+
+def test_call_whose_limit_differs_from_the_check_is_not_made():
+    meter = harness.Meter({"input": 1, "output": 1}, max_calls=5, max_cost=1.0, max_output_tokens=4000)
+    with pytest.raises(harness.LimitReached, match="출력 토큰 한도"):
+        meter.begin("m", [HumanMessage("hi")], {}, sent_limit=None)
+    assert meter.calls == []
+
+
+# ── 9. 집계: 실행 상태와 사례 × 반복의 전체 키 ──
+def test_stopped_or_incomplete_runs_are_never_a_pass(tmp_path, policy):
+    folder, run = offline_run(tmp_path, case_ids=["c02"], repeat=2)
+    sheet = fill(json.loads((folder / "scoresheet.json").read_text(encoding="utf-8")))
+    assert grading.evaluate(sheet, run, CASES, RUBRIC)["overall"] == "통과"
+    # 리뷰 반례: 2회 반복 중 1회만 끝나고 멈춘 실행에서 끝난 칸만 채점
+    stopped = copy.deepcopy(run)
+    stopped.update(status="stopped", stop_reason="호출 수 상한")
+    stopped["results"] = stopped["results"][:1]
+    one = copy.deepcopy(sheet)
+    one["entries"] = one["entries"][:1]
+    r = grading.evaluate(one, stopped, CASES, RUBRIC)
+    assert r["overall"] == "실행 미완료" and any("빠진 칸" in e for e in r["errors"])
+    # 상태가 completed여도 칸이 빠지거나, 겹치거나, 비었으면 통과가 아니다
+    missing = copy.deepcopy(run)
+    missing["results"] = missing["results"][:1]
+    assert grading.evaluate(one, missing, CASES, RUBRIC)["overall"] == "실행 미완료"
+    dup = copy.deepcopy(run)
+    dup["results"].append(copy.deepcopy(dup["results"][0]))
+    assert grading.evaluate(sheet, dup, CASES, RUBRIC)["overall"] == "실행 미완료"
+    empty = {**copy.deepcopy(run), "results": []}
+    assert grading.evaluate({**sheet, "entries": []}, empty, CASES, RUBRIC)["overall"] == "실행 미완료"
+    dup_sheet = copy.deepcopy(sheet)
+    dup_sheet["entries"].append(copy.deepcopy(dup_sheet["entries"][0]))
+    r = grading.evaluate(dup_sheet, run, CASES, RUBRIC)
+    assert r["overall"] == "채점 미완료" and any("겹친 칸" in e for e in r["errors"])
+
+
+def test_grader_cannot_use_not_applicable(tmp_path, policy):
+    folder, run = offline_run(tmp_path, case_ids=["c01"])
+    sheet = fill(json.loads((folder / "scoresheet.json").read_text(encoding="utf-8")))
+    assert sheet["entries"][0]["items"]["followup"]["by"] == "grader"
+    for key in ("followup", "meals"):
+        bad = copy.deepcopy(sheet)
+        bad["entries"][0]["items"][key].update(verdict="해당 없음", evidence="아무 근거")
+        r = grading.evaluate(bad, run, CASES, RUBRIC)
+        assert r["overall"] == "채점 미완료" and any("해당 없음" in p for p in r["rows"][0]["problems"]), key
+
+
+def test_not_applicable_rules_in_case_file_are_checked():
+    assert grading.rubric_problems(CASES, RUBRIC) == []
+    bad = copy.deepcopy(CASES)
+    bad["cases"][0]["not_applicable"]["followup"] = "질문할 것이 없다"
+    assert any("followup" in p and "never" in p for p in grading.rubric_problems(bad, RUBRIC))
+    rules = {i["key"]: i["na_rule"] for i in RUBRIC["items"]}
+    assert rules["followup"] == "never" and rules["weather_use"] == "case_or_low_precip"
+
+
+def test_weather_not_applicable_only_when_code_is_sure(tmp_path, policy):
+    _, run = offline_run(tmp_path, case_ids=["c01", "c02", "c03"])
+    sheet = grading.make_sheet(run, CASES, RUBRIC)
+    cells = {e["case_id"][:3]: e["items"]["weather_use"] for e in sheet["entries"]}
+    assert cells["c02"]["verdict"] == "해당 없음" and cells["c02"]["by"] == "code" and "20%" in cells["c02"]["evidence"]  # 당일 강수 20%
+    assert cells["c01"]["by"] == "grader"  # 강수 96%
+    assert cells["c03"]["by"] == "grader"  # 1박 2일 중 첫날만 조회했다
+
+
+# ── 10. 허용하지 않은 진입점 ──
+def test_offline_run_never_opens_a_database(tmp_path, policy, monkeypatch):
+    import sqlite3
+
+    import sqlalchemy.engine
+
+    def refuse(*a, **k):
+        raise AssertionError("평가 실행이 DB를 열었다")
+
+    monkeypatch.setattr(sqlite3, "connect", refuse)
+    monkeypatch.setattr(sqlalchemy.engine.Engine, "connect", refuse)
+    _, run = offline_run(tmp_path, case_ids=["c02"])
+    assert run["status"] == "completed"
+    # 장소 정보 캐시(DB 연결 지점)는 실행 중에 끊겨 있다
+    import place_info
+
+    seen = {}
+    real = harness.Fixtures.web_search
+
+    def spy(self, *a):
+        seen["cache"] = (place_info._cache_get, place_info._cache_put)
+        return real(self, *a)
+
+    monkeypatch.setattr(harness.Fixtures, "web_search", spy)
+    offline_run(tmp_path / "b", case_ids=["c02"])
+    assert seen["cache"] == (None, None)
+
+
+def test_model_host_is_the_only_allowed_host_in_live_mode(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    assert harness.allowed_model_hosts() == {"api.openai.com"}
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://proxy.example.org/v1")
+    assert harness.allowed_model_hosts() == {"proxy.example.org"}
+    guard = harness.NetworkGuard({"api.openai.com"})
+    with guard.active():
+        for host in ("dapi.kakao.com", "api.open-meteo.com", "mcp.myrealtrip.com", "localhost"):
+            with pytest.raises(OSError):
+                socket.getaddrinfo(host, 443)
+    assert len(guard.blocked) == 4
