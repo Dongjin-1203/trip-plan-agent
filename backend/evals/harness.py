@@ -424,6 +424,7 @@ def allowed_model_hosts() -> set[str]:
 def environment(*, model: str, base_date: date, fixtures: Fixtures, meter: Meter, llm_base: type | None, overrides: dict, live: bool):
     """평가 한 번의 실행 환경. llm_base가 None이면 실제 ChatOpenAI(live), 아니면 테스트 대역(네트워크 전부 차단)."""
     import config  # .env를 먼저 읽게 한 뒤 아래에서 덮어쓴다(config는 load_dotenv(override=True)를 한다)
+    import tracing
 
     env = {**TRACING_OFF, "OPENAI_MODEL": model, "PLACE_INFO_ENABLED": "true"}
     if not live:
@@ -464,7 +465,7 @@ def environment(*, model: str, base_date: date, fixtures: Fixtures, meter: Meter
         guard = NetworkGuard(allowed_model_hosts() if live else set())
         stack.enter_context(guard.active())
         info = {
-            "tracing_enabled": config.tracing_on(),
+            "tracing_enabled": tracing.enabled(),  # Langfuse 추적(PR #10). 위 TRACING_OFF로 꺼져 있어야 한다
             "place_info_enabled": "get_places_info" in chatbot.TOOLS,
             "web_search_limit_per_request": place_info.SearchBudget()._left,
             "allowed_hosts": sorted(guard.allowed_hosts),

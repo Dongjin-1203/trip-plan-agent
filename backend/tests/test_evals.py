@@ -608,7 +608,13 @@ def test_network_guard_blocks_everything_but_allowed_hosts():
 def test_results_do_not_contain_secret_values(tmp_path, policy, monkeypatch):
     monkeypatch.setenv("LANGSMITH_API_KEY", "lsv2-secret-value-123456")
     monkeypatch.setenv("KAKAO_REST_API_KEY", "kakao-secret-value-123456")
-    folder, _ = offline_run(tmp_path, case_ids=["c01"])
+    # Langfuse 키가 환경에 있어도 평가 실행은 추적을 끄고 기록에 켜짐으로 남기지 않는다
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-secret-value-123456")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-secret-value-123456")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://langfuse.invalid")
+    folder, run = offline_run(tmp_path, case_ids=["c01"])
+    assert run["settings"]["tracing_enabled"] is False
+    assert os.environ["LANGFUSE_SECRET_KEY"] == "sk-lf-secret-value-123456"
     text = "".join(p.read_text(encoding="utf-8") for p in folder.iterdir())
     assert "secret-value" not in text
     assert os.environ["LANGSMITH_API_KEY"] == "lsv2-secret-value-123456"  # 실행이 끝나면 환경변수가 원래대로
@@ -1134,6 +1140,11 @@ def test_import_grading_refuses_mismatched_grading(tmp_path, name):
 
 
 # ── 16. 미커밋 변경이 있으면 git 출력 바이트의 diff 해시와 경로를 남긴다 ──
+# Cloud Build 테스트 단계(python:3.12-slim)에는 git이 없다. GitHub PR 검사(GITHUB_ACTIONS)에서는 건너뛰지 않고 반드시 실행한다.
+NO_GIT = shutil.which("git") is None and not os.getenv("GITHUB_ACTIONS")
+
+
+@pytest.mark.skipif(NO_GIT, reason="git 실행 파일이 없어 임시 저장소를 만들 수 없다(Cloud Build 테스트 이미지). GitHub PR 검사에서는 실행한다")
 def test_code_version_hashes_raw_diff_bytes(tmp_path, monkeypatch):
     import hashlib
 
@@ -1155,3 +1166,12 @@ def test_code_version_hashes_raw_diff_bytes(tmp_path, monkeypatch):
     assert v["diff_sha256"] == hashlib.sha256(raw).hexdigest()
     assert v["diff_sha256"] != hashlib.sha256(raw.decode("utf-8", "replace").encode("utf-8")).hexdigest()
     assert v["dirty"] is True and v["dirty_paths"] == ["a.txt", "new.txt"] and v["untracked_paths"] == ["new.txt"]
+
+
+def test_code_version_without_git_records_unknown(monkeypatch):
+    """git이 없는 환경(배포 이미지·Cloud Build 테스트 단계)에서도 code_version은 실패하지 않고 모름(None)으로 남긴다."""
+    def no_git(*a, **kw):
+        raise FileNotFoundError(2, "No such file or directory", "git")
+
+    monkeypatch.setattr(runner.subprocess, "run", no_git)
+    assert runner.code_version() == {"commit": None, "dirty": None, "dirty_files": 0}
